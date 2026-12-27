@@ -47,6 +47,13 @@ public class SvgMotion private constructor(
         loadPicture: ((String) -> KiteImageData?)? = null, stop: KiteCancellation? = null,
     ): Unit = at(millis) { it.image.render(canvas, ctm, SvgImage.Resources(loadResource, loadPicture), stop) }
 
+    /** [SvgImage.render] of the picture as it looks at [millis], with what its page paints around it. */
+    @KiteRawApi
+    public fun render(
+        canvas: KiteCanvas, ctm: KiteMatrix, millis: Long, loadResource: ((String) -> ByteArray?)?,
+        loadPicture: ((String) -> KiteImageData?)?, frame: SvgFrame,
+    ): Unit = at(millis) { it.image.render(canvas, ctm, SvgImage.Resources(loadResource, loadPicture), stop = null, frame = frame) }
+
     /** Runs [block] on the picture of [millis], which is [block]'s alone while it runs. */
     internal fun <T> at(millis: Long, block: (Stage) -> T): T {
         val time = timeOf(millis)

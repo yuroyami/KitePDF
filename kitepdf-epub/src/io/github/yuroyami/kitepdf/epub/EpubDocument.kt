@@ -3,6 +3,7 @@ package io.github.yuroyami.kitepdf.epub
 import io.github.yuroyami.kitepdf.core.KiteDataUrl
 import io.github.yuroyami.kitepdf.core.KiteCancellation
 import io.github.yuroyami.kitepdf.core.font.VerticalForms
+import io.github.yuroyami.kitepdf.svg.SvgFrame
 import io.github.yuroyami.kitepdf.svg.SvgImage
 import io.github.yuroyami.kitepdf.svg.SvgTextContent
 
@@ -3009,7 +3010,8 @@ public class EpubPage internal constructor(
 
         paintInOrder(
             page, cancellation,
-            deco = { box -> paintBox(page, box, canvas, ctm) },
+            // An svg with a clip, a mask or a filter paints its box inside them (#1468).
+            deco = { box -> if ((box as? ImageBox)?.svg?.hasBoxEffect != true) paintBox(page, box, canvas, ctm) },
             line = ::paintLine,
             begin = { scope ->
                 if (scope.kind == EffectKind.TRANSFORM) {
@@ -3129,7 +3131,8 @@ public class EpubPage internal constructor(
 
         paintInOrder(
             page, cancellation,
-            deco = { box -> paintBox(page, box, canvas, ctm) },
+            // An svg with a clip, a mask or a filter paints its box inside them (#1468).
+            deco = { box -> if ((box as? ImageBox)?.svg?.hasBoxEffect != true) paintBox(page, box, canvas, ctm) },
             line = ::paintLine,
             begin = { scope ->
                 if (scope.kind == EffectKind.TRANSFORM) {
@@ -3292,9 +3295,11 @@ public class EpubPage internal constructor(
         val left = content.left
         val bottom = content.top - box.drawHeight
         // Rounded corners clip the picture to its content box, with the corners made smaller by the insets (#28).
-        if (radii != null) {
-            val shape = KitePath.Builder().apply { roundedRect(left, bottom, left + box.drawWidth, bottom + box.drawHeight, radii) }.build()
-            canvas.pushClip(shape, ctm, evenOdd = false)
+        val shape = radii?.let { KitePath.Builder().apply { roundedRect(left, bottom, left + box.drawWidth, bottom + box.drawHeight, it) }.build() }
+        val svg = box.svg
+        if (svg != null && svg.hasBoxEffect) {
+            return paintImage(canvas, ctm, null, svg, box.drawWidth, box.drawHeight, left, bottom, box.style.objectFit, resourceDir(box.zipPath),
+                frame = svgFrame(page, box, svg, shape, ctm))
         }
         when {
             paintFrameBox(canvas, ctm, box, left, bottom, cancellation) -> Unit
@@ -3305,8 +3310,26 @@ public class EpubPage internal constructor(
             else -> paintImage(canvas, ctm, box.image, box.svg, box.drawWidth, box.drawHeight,
                 left, bottom, box.style.objectFit, resourceDir(box.zipPath), smooth = box.style.smoothImages)
         }
-        if (radii != null) canvas.popClip()
+        if (shape != null) canvas.popClip()
     }
+
+    /** What [box] paints around [svg], in the units of the SVG, with [content] as the shape of its rounded corners. */
+    private fun svgFrame(page: PageRender, box: ImageBox, svg: SvgImage, content: KitePath?, ctm: KiteMatrix): SvgFrame {
+        val s = box.style
+        val unit = if (box.drawWidth > 0.0) svg.width / box.drawWidth else 1.0
+        fun units(top: Double, right: Double, bottom: Double, left: Double) = listOf(top * unit, right * unit, bottom * unit, left * unit)
+        // The place of the box has its physical sides, which a vertical column turns from those of the style.
+        val borders = placeOf(page, box).borders
+        val inset = imageInset(s)
+        val all = PageSides.of(modeOf(page), inset.blockStart, inset.blockEnd, inset.inlineStart, inset.inlineEnd)
+        val margin = PageSides.of(modeOf(page), s.marginTopPt, s.marginBottomPt, s.marginLeftPt, s.marginRightPt)
+        val (t, r, b, l) = listOf(borders.top.effective, borders.right.effective, borders.bottom.effective, borders.left.effective)
+        return SvgFrame(
+            units(t, r, b, l), units(all.top - t, all.right - r, all.bottom - b, all.left - l),
+            units(margin.top, margin.right, margin.bottom, margin.left), content, ctm,
+        ) { on -> paintBox(page, box, on, ctm) }
+    }
+        if (shape != null) canvas.pushClip(shape, ctm, evenOdd = false)
 
     /** Paints a picture of a line with its lower left corner at ([left], [bottom]), as a group when its opacity is below 1 (CSS Color 4, 3.2; #1414). */
     private fun paintLineImage(
@@ -3321,7 +3344,7 @@ public class EpubPage internal constructor(
             )
         }
         if (im.frame != null) {
-            paintBox(page, im.frame, canvas, ctm)
+            if (im.frame.svg?.hasBoxEffect != true) paintBox(page, im.frame, canvas, ctm)
             paintImageBox(page, im.frame, canvas, ctm, cancellation)
         } else if (paintsRemote(im.image, im.svg, im.zipPath)) {
             paintRemoteImage(canvas, ctm, im.zipPath, im.width, im.height, left, bottom, im.objectFit)
@@ -3477,6 +3500,8 @@ public class EpubPage internal constructor(
             ObjectFit.FILL -> null
         }
         val dw = scale?.let { intrinsicW * it } ?: width
+        /** What the box paints around [svg] when a clip, a mask or a filter of the SVG applies to it too. */
+        frame: SvgFrame? = null,
         val dh = scale?.let { intrinsicH * it } ?: height
         val x = left + (width - dw) / 2.0
         val y = bottom + (height - dh) / 2.0
@@ -3488,8 +3513,9 @@ public class EpubPage internal constructor(
             if (svg != null) {
                 val m = KiteMatrix(dw / intrinsicW, 0.0, 0.0, -dh / intrinsicH, x, y + dh)
                 if (canvas is SvgPlacements) canvas.placed += svg to deviceCtm.concat(m)
-                else if (moment?.render(svg, canvas, deviceCtm.concat(m), svgLoader(baseDir), svgPictures(baseDir)) != true) {
-                    svg.render(canvas, deviceCtm.concat(m), svgLoader(baseDir), svgPictures(baseDir))
+                else if (moment?.render(svg, canvas, deviceCtm.concat(m), svgLoader(baseDir), svgPictures(baseDir), frame) != true) {
+                    if (frame != null) svg.render(canvas, deviceCtm.concat(m), svgLoader(baseDir), svgPictures(baseDir), frame)
+                    else svg.render(canvas, deviceCtm.concat(m), svgLoader(baseDir), svgPictures(baseDir))
                 }
             } else if (image != null) {
                 val m = deviceCtm.concat(KiteMatrix(dw, 0.0, 0.0, dh, x, y))

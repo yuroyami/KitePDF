@@ -149,6 +149,8 @@ of single platforms, such as `kitepdf-iosarm64`, are gone. The `-jvm` and `-andr
   works (#1467). The bottom margin of a picture on a line lifts it over the baseline.
 - The margins above and below a picture that is a block, and of a table with its caption, count. Only the ones of other
   blocks did, so the title of many books stood too high.
+- The `clip-path`, `mask` and `filter` of an inline SVG apply to its background, border and padding too, and count from its
+  border box (#1468). A clip no longer cuts what the filter of the same element works on.
 - The text of an inline SVG draws in the kind of font that the page takes for its `font-family`.
 - An SVG `<switch>` in a chapter draws its child. It drew nothing.
 - An inline SVG of a book moves once by its `transform`, also in a line of text, takes `clip-path`, `mask` and `filter`

@@ -1422,9 +1422,9 @@ public class AwtCanvas(g: Graphics2D) : KiteCanvas {
             require(raster.width == width && raster.height == height) { "the raster has another size" }
             val a = alpha.toFloat().coerceIn(0f, 1f)
             val image = raster.asPixelBuffer().asBufferedImage()
-            // The result lands as one paint, also in the layer of a soft mask or a soft clip.
+            // The result lands as one paint, also in the layer of a soft mask or a soft clip, one that the step opened too.
             layerBlends?.record(blendMode)
-            val out = target.create() as Graphics2D
+            val out = g.create() as Graphics2D
             try {
                 out.transform = AffineTransform()
                 out.composite = if (blendMode == KiteBlendMode.Normal) AlphaComposite.SrcOver.derive(a) else PdfBlendComposite(blendMode, a)

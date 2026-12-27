@@ -4940,7 +4940,7 @@ internal class BoxLayout(
                     val s = m.style
                     val inset = imageInset(s)
                     val framed = s.backgroundColor != null || s.backgroundLayers.isNotEmpty() || s.shadows.isNotEmpty() || s.radii != null ||
-                        s.borderTop.effective + s.borderRight.effective + s.borderBottom.effective + s.borderLeft.effective > 0.0
+                        s.borderTop.effective + s.borderRight.effective + s.borderBottom.effective + s.borderLeft.effective > 0.0 || picture.svg?.hasBoxEffect == true
                     val (dx, up) = if (picture.style.position == CssPosition.RELATIVE) offsetOf(picture.style, containingWidth) else 0.0 to 0.0
                     val left = x + c.padBefore + m.marginLeft + offsetOf(c.span, containingWidth).first + dx
                     if (framed) picture.x = left

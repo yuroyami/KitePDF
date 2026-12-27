@@ -211,6 +211,10 @@ public final class io/github/yuroyami/kitepdf/svg/SvgFit$Companion {
 	public final fun getStretch ()Lio/github/yuroyami/kitepdf/svg/SvgFit;
 }
 
+public final class io/github/yuroyami/kitepdf/svg/SvgFrame {
+	public fun <init> (Ljava/util/List;Ljava/util/List;Ljava/util/List;Lio/github/yuroyami/kitecanvas/vector/KitePath;Lio/github/yuroyami/kitecanvas/vector/KiteMatrix;Lkotlin/jvm/functions/Function1;)V
+}
+
 public final class io/github/yuroyami/kitepdf/svg/SvgGeometry {
 	public static final field Companion Lio/github/yuroyami/kitepdf/svg/SvgGeometry$Companion;
 	public fun <init> (Lio/github/yuroyami/kitepdf/core/xml/KiteXmlNode$Element;Lkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function1;Lio/github/yuroyami/kitepdf/svg/SvgHostFont;)V
@@ -258,7 +262,9 @@ public final class io/github/yuroyami/kitepdf/svg/SvgImage {
 	public static final field Companion Lio/github/yuroyami/kitepdf/svg/SvgImage$Companion;
 	public final fun animations (Lkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function1;)Ljava/util/List;
 	public static synthetic fun animations$default (Lio/github/yuroyami/kitepdf/svg/SvgImage;Lkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function1;ILjava/lang/Object;)Ljava/util/List;
+	public final fun getHasBoxEffect ()Z
 	public final fun getHasIntrinsicSize ()Z
+	public final fun getHasViewBox ()Z
 	public final fun getHeight ()D
 	public final fun getMotion ()Lio/github/yuroyami/kitepdf/svg/SvgMotion;
 	public final fun getSource ()Lio/github/yuroyami/kitepdf/core/xml/KiteXmlNode$Element;
@@ -269,6 +275,7 @@ public final class io/github/yuroyami/kitepdf/svg/SvgImage {
 	public static synthetic fun readingOrder$default (Lio/github/yuroyami/kitepdf/svg/SvgImage;Lio/github/yuroyami/kitecanvas/vector/KiteMatrix;ZILjava/lang/Object;)Ljava/util/List;
 	public final fun render (Lio/github/yuroyami/kitepdf/core/render/KiteCanvas;Lio/github/yuroyami/kitecanvas/vector/KiteMatrix;Lkotlin/jvm/functions/Function1;)V
 	public final fun render (Lio/github/yuroyami/kitepdf/core/render/KiteCanvas;Lio/github/yuroyami/kitecanvas/vector/KiteMatrix;Lkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function1;)V
+	public final fun render (Lio/github/yuroyami/kitepdf/core/render/KiteCanvas;Lio/github/yuroyami/kitecanvas/vector/KiteMatrix;Lkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function1;Lio/github/yuroyami/kitepdf/svg/SvgFrame;)V
 	public static synthetic fun render$default (Lio/github/yuroyami/kitepdf/svg/SvgImage;Lio/github/yuroyami/kitepdf/core/render/KiteCanvas;Lio/github/yuroyami/kitecanvas/vector/KiteMatrix;Lkotlin/jvm/functions/Function1;ILjava/lang/Object;)V
 	public final fun textContent (Lio/github/yuroyami/kitecanvas/vector/KiteMatrix;)Lio/github/yuroyami/kitepdf/svg/SvgTextContent;
 }
@@ -364,6 +371,7 @@ public final class io/github/yuroyami/kitepdf/svg/SvgMotion {
 	public final fun getDurationMillis ()Ljava/lang/Long;
 	public final fun nextChange (J)Ljava/lang/Long;
 	public final fun render (Lio/github/yuroyami/kitepdf/core/render/KiteCanvas;Lio/github/yuroyami/kitecanvas/vector/KiteMatrix;JLkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function1;Lio/github/yuroyami/kitepdf/core/KiteCancellation;)V
+	public final fun render (Lio/github/yuroyami/kitepdf/core/render/KiteCanvas;Lio/github/yuroyami/kitecanvas/vector/KiteMatrix;JLkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function1;Lio/github/yuroyami/kitepdf/svg/SvgFrame;)V
 	public static synthetic fun render$default (Lio/github/yuroyami/kitepdf/svg/SvgMotion;Lio/github/yuroyami/kitepdf/core/render/KiteCanvas;Lio/github/yuroyami/kitecanvas/vector/KiteMatrix;JLkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function1;Lio/github/yuroyami/kitepdf/core/KiteCancellation;ILjava/lang/Object;)V
 	public final fun tapped (DDJ)Lio/github/yuroyami/kitepdf/svg/SvgMotion;
 }

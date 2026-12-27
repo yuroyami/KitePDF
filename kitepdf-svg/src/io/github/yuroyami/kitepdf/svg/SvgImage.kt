@@ -250,6 +250,25 @@ public class SvgImage private constructor(
         loadPicture: ((String) -> KiteImageData?)?,
     ): Unit = render(canvas, ctm, Resources(loadResource, loadPicture), stop = null)
 
+    /** Whether the `<svg>` has a viewBox, which fits its content into any box. Without one the content keeps its size. */
+    @KiteRawApi
+    public val hasViewBox: Boolean get() = viewBox?.let { it[2] > 0 && it[3] > 0 } == true
+
+    /** Whether a clip, a mask or a filter of the outermost `<svg>` of a document applies to the whole box that its page paints. */
+    @KiteRawApi
+    public val hasBoxEffect: Boolean
+        get() = siblings != null && BOX_EFFECTS.any { name -> styleOrAttr(root, name)?.trim()?.lowercase().let { it != null && it != "none" } }
+
+    /** [render] of the outermost `<svg>` of a document with [frame], what the page paints around it, inside its clip, its mask and its filter. */
+    @KiteRawApi
+    public fun render(
+        canvas: KiteCanvas,
+        ctm: KiteMatrix,
+        loadResource: ((String) -> ByteArray?)?,
+        loadPicture: ((String) -> KiteImageData?)?,
+        frame: SvgFrame,
+    ): Unit = render(canvas, ctm, Resources(loadResource, loadPicture), stop = null, frame = frame)
+
     /** [render] that stops before the next element once [stop] reads true (#370). [depth] is how deep the walk around this image is already. */
     internal fun render(
         canvas: KiteCanvas,
@@ -258,16 +277,18 @@ public class SvgImage private constructor(
         stop: KiteCancellation?,
         depth: Int = 0,
         pictureDepth: Int = 0,
+        frame: SvgFrame? = null,
     ) {
         // One budget of elements for the whole render, the <use> instances included (#991).
         val budget = stop as? RenderBudget ?: RenderBudget(stop)
         val vb = viewBox?.takeIf { it[2] > 0 && it[3] > 0 }
         val fit = outerFit()
         // The outermost svg of a document clips to its box unless its overflow is visible (#1414).
-        val clip = if (siblings != null) !spills else fit?.slice == true
+        // With a frame that clip is inside the frame and the effects, see [paintFramed].
+        val clip = frame == null && if (siblings != null) !spills else fit?.slice == true
         if (clip) canvas.pushClip(KitePath.Builder().apply { rectangle(0.0, 0.0, width, height) }.build(), ctm, evenOdd = false)
         try {
-            rootPaint = Paint(units = baseUnits, viewport = ctm, viewportWidth = vb?.get(2) ?: width, viewportHeight = vb?.get(3) ?: height, pictureDepth = pictureDepth)
+            rootPaint = Paint(units = baseUnits, viewport = ctm, viewportWidth = vb?.get(2) ?: width, viewportHeight = vb?.get(3) ?: height, pictureDepth = pictureDepth, frame = frame)
             walk(root, if (fit == null) ctm else compose(ctm, fit.matrix), rootPaint, canvas, load, depth, stop = budget)
         } finally {
             if (clip) canvas.popClip()
@@ -442,6 +463,8 @@ public class SvgImage private constructor(
         val filterDepth: Int = 0,
         /** How many `<image>` elements this picture is inside, which bounds an SVG that holds SVGs (#1356). */
         val pictureDepth: Int = 0,
+        /** What the page paints around the outermost svg, for that element alone. */
+        val frame: SvgFrame? = null,
         /** The uses the walk is inside, each with its target after it, for the cycle check of drawUse (#991). */
         val useTargets: List<KiteXmlNode.Element> = emptyList(),
         /** The size that a `<use>` gives the `<svg>` it references, for that element alone (#1371). */
@@ -512,10 +535,15 @@ public class SvgImage private constructor(
         val group = groupAlpha < 1.0 || blend != KiteBlendMode.Normal ||
             (container && styleOrAttr(el, "isolation", scope)?.trim()?.lowercase() == "isolate")
         val clips = clipPathsOf(el, ctm, paint, canvas, load, (stop as? RenderBudget)?.clips ?: ClipWork(stop))
-        for (clip in clips) canvas.pushClip(clip.path, KiteMatrix.IDENTITY, evenOdd = clip.evenOdd)
+        // Filter Effects 1, 7.1: the filter applies to what the element draws, before its clip, mask and opacity. So
+        // the clips open around its result, or it would see no more of the element than they leave.
+        val filter = filterOf(el, paint, parent, container, load)
+        val late = if (filter != null && canvas !is SvgLinkCanvas) clips else emptyList()
+        val early = if (late.isEmpty()) clips else emptyList()
+        for (clip in early) canvas.pushClip(clip.path, KiteMatrix.IDENTITY, evenOdd = clip.evenOdd)
         if (group) {
             canvas.beginTransparencyGroup(
-                groupBox(parent.viewport, canvas, stop) { steps -> inkOf(el, ctm, paint, load, depth, steps) }, KiteMatrix.IDENTITY,
+                groupBox(parent.viewport, canvas, stop, framed = paint.frame != null) { steps -> if (paint.frame != null) ANYWHERE else inkOf(el, ctm, paint, load, depth, steps) }, KiteMatrix.IDENTITY,
                 isolated = true, knockout = false, alpha = groupAlpha, blendMode = blend,
             )
         }
@@ -527,12 +555,10 @@ public class SvgImage private constructor(
         if (noted) links?.open(href, id)
         links?.reading?.enter(el, paint.visible, links.tiles > 0)
         val mask = maskOf(el, paint, load)
-        // Filter Effects 1, 7.1: the filter applies to what the element draws, before its clip, mask and opacity.
-        val filter = filterOf(el, paint, parent, container, load)
-        val outside = boxSpace(el, ctm)
+        val outside = boxSpace(el, ctm, paint)
         val draw = {
             if (filter == null) paintElement(el, ctm, paint, canvas, load, depth, stop)
-            else paintFiltered(el, ctm, outside, paint, filter, canvas, load, depth, stop)
+            else paintFiltered(el, ctm, outside, paint, filter, late, canvas, load, depth, stop)
         }
         try {
             if (mask == null) {
@@ -548,7 +574,7 @@ public class SvgImage private constructor(
             links?.leave { if (paint.visible) areaOf(el, ctm, paint) else null }
             if (noted) links?.close()
             if (group) canvas.endTransparencyGroup()
-            repeat(clips.size) { canvas.popClip() }
+            repeat(early.size) { canvas.popClip() }
         }
     }
 
@@ -563,7 +589,8 @@ public class SvgImage private constructor(
     ) {
         when (el.tag.lowercase()) {
             "svg" -> if (el === root) {
-                for (c in el.children) if (c is KiteXmlNode.Element) walk(c, ctm, paint, canvas, load, depth + 1, stop)
+                val draw = { for (c in el.children) if (c is KiteXmlNode.Element) walk(c, ctm, paint, canvas, load, depth + 1, stop) }
+                if (paint.frame == null) draw() else paintFramed(paint.frame, paint, canvas, draw)
             } else {
                 drawNestedSvg(el, ctm, paint, canvas, load, depth, stop)
             }
@@ -578,6 +605,19 @@ public class SvgImage private constructor(
             else -> shapeOf(el, paint)?.let { path ->
                 drawShape(el, path, ctm, paint, canvas, load, depth, stop, fills = true, marks = el.tag.lowercase() in MARKABLE)
             }
+        }
+    }
+
+    /** Paints [frame] and then the outermost svg with [draw], cut to its box as in [render]. */
+    private fun paintFramed(frame: SvgFrame, paint: Paint, canvas: KiteCanvas, draw: () -> Unit) {
+        frame.paint(canvas)
+        if (spills) return draw()
+        if (frame.content != null) canvas.pushClip(frame.content, frame.contentSpace, evenOdd = false)
+        else canvas.pushClip(KitePath.Builder().apply { rectangle(0.0, 0.0, width, height) }.build(), paint.viewport, evenOdd = false)
+        try {
+            draw()
+        } finally {
+            canvas.popClip()
         }
     }
 
@@ -1485,7 +1525,7 @@ public class SvgImage private constructor(
         el: KiteXmlNode.Element, ctm: KiteMatrix, paint: Paint, canvas: KiteCanvas, load: Resources, work: ClipWork,
         inside: List<KiteXmlNode.Element> = emptyList(), left: IntArray = intArrayOf(MAX_CLIP_CHILDREN),
     ): List<ClipRegion> {
-        val space = boxSpace(el, ctm)
+        val space = boxSpace(el, ctm, paint)
         val defs = ArrayList<KiteXmlNode.Element>()
         var shape: List<ClipRegion> = emptyList()
         var from = el
@@ -1505,7 +1545,7 @@ public class SvgImage private constructor(
     /** The region of [shape], which counts from a box of [el] (CSS Masking 1, 5.1; #1464). One that does not read clips nothing. */
     private fun clipShapeOf(shape: SvgClipShape, el: KiteXmlNode.Element, ctm: KiteMatrix, paint: Paint, work: ClipWork): List<ClipRegion> {
         val box = when {
-            el === root -> SvgBox(0.0, 0.0, width, height)
+            el === root -> paint.frame?.box(shape.box, width, height) ?: SvgBox(0.0, 0.0, width, height)
             shape.box == "view-box" -> SvgBox(0.0, 0.0, paint.viewportWidth, paint.viewportHeight)
             else -> ownBox(el, paint, 0, stroke = shape.box == null || shape.box in STROKED)?.let { SvgBox(it[0], it[1], it[2] - it[0], it[3] - it[1]) } ?: return NOTHING
         }
@@ -1519,10 +1559,14 @@ public class SvgImage private constructor(
 
     /**
      * The space that the clip, the mask and the filter of [el] count in, whose content draws under [ctm]. An outermost
-     * svg is a box of its page, so they count in the pixels of that box, outside its viewBox (CSS Masking 1, 6.4; #1463).
+     * svg is a box of its page, so they count in the pixels of that box, outside its viewBox and from the corner of its
+     * border box (CSS Masking 1, 6.4; #1463, #1468).
      */
-    private fun boxSpace(el: KiteXmlNode.Element, ctm: KiteMatrix): KiteMatrix =
-        if (el !== root) ctm else rootFit()?.invert()?.let { compose(ctm, it) } ?: ctm
+    private fun boxSpace(el: KiteXmlNode.Element, ctm: KiteMatrix, paint: Paint): KiteMatrix {
+        if (el !== root) return ctm
+        val space = rootFit()?.invert()?.let { compose(ctm, it) } ?: ctm
+        return paint.frame?.inset?.let { compose(space, KiteMatrix.translation(-it[3], -it[0])) } ?: space
+    }
 
     /** The regions that together make the clip path [def] for [el], one inside the other, already in device space. */
     private fun clipPathOf(
@@ -1628,7 +1672,9 @@ public class SvgImage private constructor(
      */
     private fun boundsOfElement(el: KiteXmlNode.Element, paint: Paint, load: Resources): DoubleArray? {
         // The outermost svg of a document counts as a box of its page (CSS Masking 1, 6.4; Filter Effects 1, 8; #1463).
-        if (el === root && width > 0 && height > 0) return doubleArrayOf(0.0, 0.0, width, height)
+        if (el === root && width > 0 && height > 0) {
+            return paint.frame?.box(null, width, height)?.let { doubleArrayOf(0.0, 0.0, it.width, it.height) } ?: doubleArrayOf(0.0, 0.0, width, height)
+        }
         return extentOf(el, paint, load, 0, intArrayOf(MAX_RENDER_ELEMENTS))?.takeIf { it[2] > it[0] && it[3] > it[1] }
     }
 
@@ -1678,13 +1724,13 @@ public class SvgImage private constructor(
     }
 
     /** The device box for a layer whose content paints [ink] on the picture that [viewport] places (#1368). */
-    private fun groupBox(viewport: KiteMatrix, canvas: KiteCanvas, stop: KiteCancellation?, ink: (IntArray) -> KiteRectangle?): KiteRectangle {
+    private fun groupBox(viewport: KiteMatrix, canvas: KiteCanvas, stop: KiteCancellation?, framed: Boolean = false, ink: (IntArray) -> KiteRectangle?): KiteRectangle {
         val b = mapBounds(doubleArrayOf(0.0, 0.0, width, height), viewport)
         val picture = KiteRectangle(b[0], b[1], b[2], b[3])
         // A link pass makes no layer.
         if (canvas is SvgLinkCanvas || stop !is RenderBudget) return picture
         val inked = ink(stop.boxSteps)
-        if (!spills) return picture.layerBox(inked)
+        if (!spills && !framed) return picture.layerBox(inked)
         // The viewport is no limit here (#1414). Ink that is not known gets as much room again on each side.
         return if (inked == null) picture.layerBox(null)
         else if (inked != ANYWHERE) KiteRectangle(floor(inked.left), floor(inked.bottom), ceil(inked.right), ceil(inked.top))
@@ -2569,10 +2615,10 @@ public class SvgImage private constructor(
      * Draws [el] through [filter], which counts in the space of [outside] (see [boxSpace]). Its content paints into a raster step over the filter region,
      * the filter runs on those pixels, and the result lands at the element's own opacity, inside
      * the region. A canvas without raster steps draws the element as it is, unless a filter of
-     * the chain has no primitives and so shows nothing.
+     * the chain has no primitives and so shows nothing. [clips] cut the result.
      */
     private fun paintFiltered(
-        el: KiteXmlNode.Element, ctm: KiteMatrix, outside: KiteMatrix, paint: Paint, filter: FilterUse, canvas: KiteCanvas,
+        el: KiteXmlNode.Element, ctm: KiteMatrix, outside: KiteMatrix, paint: Paint, filter: FilterUse, clips: List<ClipRegion>, canvas: KiteCanvas,
         load: Resources, depth: Int, stop: KiteCancellation?,
     ) {
         if (filter.blank) return
@@ -2580,18 +2626,28 @@ public class SvgImage private constructor(
         canvas.pushClip(KitePath.Builder().apply { rectangle(r[0], r[1], r[2] - r[0], r[3] - r[1]) }.build(), outside, evenOdd = false)
         val ran = try {
             canvas.rasterStep(KiteRectangle(r[0], r[1], r[2], r[3]), outside) { scope ->
-                runFilter(scope, el, ctm, outside, filter, canvas, load, depth, stop)
+                runFilter(scope, el, ctm, outside, filter, clips, canvas, load, depth, stop)
                 true
             }
         } finally {
             canvas.popClip()
         }
         // A filter without primitives makes transparent black, which the element's own paint is not.
-        if (!ran && filter.stages.none { it.primitives.isEmpty() }) paintElement(el, ctm, paint, canvas, load, depth, stop)
+        if (!ran && filter.stages.none { it.primitives.isEmpty() }) cutTo(clips, canvas) { paintElement(el, ctm, paint, canvas, load, depth, stop) }
+    }
+
+    /** Runs [draw] inside [clips]. */
+    private inline fun cutTo(clips: List<ClipRegion>, canvas: KiteCanvas, draw: () -> Unit) {
+        for (clip in clips) canvas.pushClip(clip.path, KiteMatrix.IDENTITY, evenOdd = clip.evenOdd)
+        try {
+            draw()
+        } finally {
+            repeat(clips.size) { canvas.popClip() }
+        }
     }
 
     private fun runFilter(
-        scope: KiteRasterScope, el: KiteXmlNode.Element, ctm: KiteMatrix, outside: KiteMatrix, filter: FilterUse, canvas: KiteCanvas,
+        scope: KiteRasterScope, el: KiteXmlNode.Element, ctm: KiteMatrix, outside: KiteMatrix, filter: FilterUse, clips: List<ClipRegion>, canvas: KiteCanvas,
         load: Resources, depth: Int, stop: KiteCancellation?,
     ) {
         val content = filter.content
@@ -2619,7 +2675,7 @@ public class SvgImage private constructor(
             if (stop?.isCancelled() == true) return
             image = FilterContext(image, toPixels, stage.region, fill, stroke, images, stop).run(stage.primitives)
         }
-        scope.draw(image.toRaster(scope.width, scope.height), alpha = filter.alpha)
+        cutTo(clips, canvas) { scope.draw(image.toRaster(scope.width, scope.height), alpha = filter.alpha) }
     }
 
     /**
@@ -2906,7 +2962,7 @@ public class SvgImage private constructor(
             pathLength = pathLengthOf(el),
             viewport = p.viewport,
             viewportWidth = p.viewportWidth, viewportHeight = p.viewportHeight,
-            patterns = p.patterns, maskDepth = p.maskDepth, filterDepth = p.filterDepth, pictureDepth = p.pictureDepth,
+            patterns = p.patterns, maskDepth = p.maskDepth, filterDepth = p.filterDepth, pictureDepth = p.pictureDepth, frame = p.frame?.takeIf { el === root },
             useTargets = p.useTargets,
             useSize = if (el.tag.lowercase() == "svg") p.useSize else null,
             variables = scope, variableBudget = p.variableBudget,
@@ -3080,6 +3136,7 @@ public class SvgImage private constructor(
         private val STROKED = setOf("stroke-box", "border-box", "margin-box")
 
         /** The most children of clip paths that the clip of one element reads, those of the clips on its children among them. */
+        private val BOX_EFFECTS = listOf("clip-path", "mask", "filter")
         private const val MAX_CLIP_CHILDREN = 100_000
 
         /** The most tiles one pattern fill draws, as for a PDF tiling pattern. */
