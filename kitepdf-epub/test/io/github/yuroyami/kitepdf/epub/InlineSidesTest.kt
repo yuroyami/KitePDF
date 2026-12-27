@@ -57,6 +57,59 @@ class InlineSidesTest {
         place("<p>a <span style='padding:0 3pt;background:lime'>&#160;b&#160;</span> c</p>").check("b" to 14.33, "c" to 29.33, boxes = listOf(8.33 to 26.33))
     }
 
+    /**
+     * `box-decoration-break: clone`: each line of the element has both of its sides, and keeps room for the end one (#1469).
+     * The places are those of Chromium 159 with its feature BoxDecorationBreakCloneLineBreaking on. With it off, as it is
+     * by default, the end sides run past the line, against CSS Fragmentation 3, 5.4.
+     */
+    @Test
+    fun each_line_of_an_element_has_both_sides_when_it_asks_for_them() {
+        val clone = "background:lime;padding:0 10pt;border:.75pt solid red;-webkit-box-decoration-break:clone;"
+        fun check(html: String, width: Double, texts: String, vararg boxes: Pair<Double, Double>, dir: String = "ltr") {
+            val placed = place(html.replace("CLONE", clone), width, dir)
+            val at = placed.lines.withIndex().flatMap { (l, line) -> line.runs.filter { it.glyphs.isNotEmpty() }.sortedBy { it.x }.map { r -> Triple(l, r.x, r.glyphs.joinToString("") { it.text }) } }
+            val wanted = texts.split(", ").map { it.split(' ', '@') }
+            assertEquals(wanted.map { it[0] + it[2] }, at.map { it.third.trim() + it.first }, html)
+            for ((w, a) in wanted.zip(at)) assertEquals(w[1].toDouble(), a.second, 0.06, "$w of $html")
+            assertEquals(boxes.size, placed.boxes.size, "boxes of $html: ${placed.boxes.map { it.x to it.x + it.paintWidth }}")
+            for ((w, b) in boxes.zip(placed.boxes)) {
+                assertEquals(w.first, b.x, 0.06, "left in $html"); assertEquals(w.second, b.x + b.paintWidth, 0.06, "right in $html")
+            }
+        }
+        check("<p>one two <span style='CLONE'>three four five six</span> seven eight</p>", 60.0,
+            "one 0@0, two 20.32@0, three 10.75@1, four 10.75@2, five 10.75@3, six 32.40@3, seven 0@4, eight 30.32@4", 0.0 to 45.48, 0.0 to 41.48, 0.0 to 57.15)
+        check("<p><span style='CLONE'>three four five six seven</span> eight</p>", 60.0,
+            "three 10.75@0, four 10.75@1, five 10.75@2, six 32.40@2, seven 10.75@3, eight 0@4", 0.0 to 45.48, 0.0 to 41.48, 0.0 to 57.15, 0.0 to 48.82)
+        check("<p>a <span style='CLONE;margin:0 4pt 0 6pt'>three four five six</span> seven</p>", 70.0,
+            "a 0@0, three 25.08@0, four 16.75@1, five 16.75@2, six 38.40@2, seven 0@3", 14.33 to 59.81, 6.0 to 47.48, 6.0 to 63.15)
+        check("<p><span style='CLONE'>three <i style='font-style:normal;background:aqua;padding:0 3pt'>four five six</i> seven</span> eight</p>", 70.0,
+            "three 10.75@0, four 13.75@1, five 36.74@1, six 10.75@2, seven 30.75@2, eight 0@3",
+            0.0 to 45.48, 0.0 to 66.14, 10.75 to 55.39, 0.0 to 68.82, 10.75 to 27.75)
+        check("<p><span style='CLONE'>three <i style='font-style:normal;CLONE'>four five six</i> seven</span> eight</p>", 80.0,
+            "three 10.75@0, four 21.49@1, five 21.49@2, six 43.15@2, seven 10.75@3, eight 51.82@3",
+            0.0 to 45.48, 0.0 to 62.98, 10.75 to 52.23, 0.0 to 78.64, 10.75 to 67.90, 0.0 to 48.82)
+        check("<p><span style='CLONE'>one<br/>two</span> x</p>", 200.0, "one 10.75@0, two 10.75@1, x 42.49@1", 0.0 to 38.82, 0.0 to 39.49)
+        check("<p style='white-space:pre-wrap'><span style='CLONE'>one \n two</span> x</p>", 200.0, "one 10.75@0, two 13.75@1, x 45.49@1", 0.0 to 41.82, 0.0 to 42.49)
+        check("<p style='white-space:pre;tab-size:40pt'><span style='CLONE'>a\tb\na\tb</span> x</p>", 200.0,
+            "a 10.75@0, b 40.01@0, a 10.75@1, b 40.01@1, x 59.75@1", 0.0 to 56.75, 0.0 to 56.75)
+        check("<p><span style='CLONE'>three<b style='display:block;font-weight:normal'>four</b>five</span> x</p>", 300.0,
+            "three 10.75@0, four 0@1, five 10.75@2, x 43.15@2", 0.0 to 45.48, 0.0 to 40.15)
+        for (width in listOf("width:min-content", "")) check(
+            "<p><b style='display:inline-block;font-weight:normal;$width'><span style='CLONE'>three<br/>four<br/>five</span></b>x</p>", 300.0,
+            "x 45.48@0, three 10.75@1, four 10.75@2, five 10.75@3", 0.0 to 45.48, 0.0 to 41.48, 0.0 to 40.15,
+        )
+        check("<p><span style='CLONE;word-break:break-all'>abcdefghijklmnopq</span> x</p>", 60.0,
+            "abcdefg 10.75@0, hijklmn 10.75@1, opq 10.75@2, x 42.49@2", 0.0 to 59.47, 0.0 to 58.83, 0.0 to 39.49)
+        // From right to left the end side is the left one, and in an element of that direction too.
+        check("<p><span style='CLONE'>three four five six</span> seven eight</p>", 60.0,
+            "three 25.27@0, four 29.26@1, five 13.59@2, six 35.25@2, seven 5.68@3, eight 36@3", 14.52 to 60.0, 18.52 to 60.0, 2.85 to 60.0, dir = "rtl")
+        check("<p><span dir='rtl' style='CLONE;padding:0 10pt 0 4pt'>three four five six</span> seven</p>", 60.0,
+            "three 4.75@0, four 4.75@1, five 27.74@1, six 4.75@2, seven 32.50@2", 0.0 to 39.48, 0.0 to 57.14, 0.0 to 29.50)
+        // Without the property an element has each side once.
+        check("<p><span style='CLONE;-webkit-box-decoration-break:slice'>three four five six</span></p>", 60.0, "three 10.75@0, four 37.72@0, five 0@1, six 21.66@1",
+            0.0 to 57.72, 0.0 to 46.41)
+    }
+
     @Test
     fun a_box_holds_the_spaces_at_its_edges_and_not_its_margin() {
         val lime = "background:lime"

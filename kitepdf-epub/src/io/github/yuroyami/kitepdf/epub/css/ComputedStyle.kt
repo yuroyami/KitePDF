@@ -190,6 +190,8 @@ internal data class ComputedStyle(
     val bottomPt: Double?,
     /** `object-fit` for replaced content (images/SVG) in a fixed box. */
     val objectFit: ObjectFit,
+    /** `box-decoration-break: clone`: each line of an inline element has both of its sides (#1469). */
+    val sidesOnEachLine: Boolean = false,
     /** `writing-mode`: vertical CJK text lays out in columns right-to-left / left-to-right. */
     val writingMode: WritingMode,
     /** `text-transform`, applied when inline runs are built. Inherited. */

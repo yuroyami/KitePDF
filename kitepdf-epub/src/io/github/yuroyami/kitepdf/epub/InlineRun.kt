@@ -6,6 +6,7 @@ import io.github.yuroyami.kitepdf.epub.css.CssClear
 import io.github.yuroyami.kitepdf.epub.css.CssColor
 import io.github.yuroyami.kitepdf.epub.css.CssVAlign
 import io.github.yuroyami.kitepdf.epub.css.DecorationLine
+import io.github.yuroyami.kitepdf.epub.css.Direction
 import io.github.yuroyami.kitepdf.epub.css.Emphasis
 import io.github.yuroyami.kitepdf.epub.css.FontSynthesis
 import io.github.yuroyami.kitepdf.epub.css.GenericFont
@@ -79,6 +80,10 @@ internal class InlineFrame(
     /** False when the element goes on after a block inside it. */
     var ends: Boolean = true
 
+    /** Whether the first text of this part has the start side before it, and the last one the end side after it. */
+    val hasStart: Boolean get() = starts || box.style.sidesOnEachLine
+    val hasEnd: Boolean get() = ends || box.style.sidesOnEachLine
+
     companion object {
         /** Whether an inline element of [style] is one. */
         fun of(style: ComputedStyle): Boolean = style.backgroundColor != null ||
@@ -89,9 +94,25 @@ internal class InlineFrame(
     }
 }
 
-/** The margin, border and padding on one side of [owner], an [InlineBox] or an [InlineFrame], [width] wide with its [margin]. */
-internal class BoxSide(val owner: Any, val left: Boolean, val width: Double, val margin: Double) {
+/**
+ * The margin, border and padding on one side of [owner], an [InlineBox] or an [InlineFrame], [width] wide with its [margin].
+ * A line that has an element with both sides on each line (#1469) keeps room for the end side from the start of
+ * the element to its end: [held] is that room at the start side, and the same less than nothing at the end side.
+ */
+internal class BoxSide(val owner: Any, val left: Boolean, val width: Double, val margin: Double, val held: Double = 0.0) {
     val box: InlineBox get() = owner as? InlineBox ?: (owner as InlineFrame).box
+
+    companion object {
+        /** The start side and the end side of [owner], which lacks [more] of its width, in a block [containingWidth] wide. */
+        fun both(owner: Any, containingWidth: Double, more: (ComputedStyle) -> Double = { 0.0 }): Pair<BoxSide, BoxSide> {
+            val s = (owner as? InlineBox ?: (owner as InlineFrame).box).within(containingWidth)
+            val rtl = s.direction == Direction.RTL
+            val end = (if (rtl) s.boxBefore else s.boxAfter) + more(s)
+            val held = if (owner is InlineFrame && s.sidesOnEachLine) end else 0.0
+            return BoxSide(owner, !rtl, if (rtl) s.boxAfter else s.boxBefore, if (rtl) s.marginRightPt else s.marginLeftPt, held) to
+                BoxSide(owner, rtl, end, if (rtl) s.marginLeftPt else s.marginRightPt, -held)
+        }
+    }
 }
 
 /**

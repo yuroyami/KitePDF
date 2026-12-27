@@ -201,6 +201,7 @@ internal object CssGrammar {
         put("table-layout", oneOf("auto", "fixed"))
         put("caption-side", oneOf("top", "bottom", "block-start", "block-end", "inline-start", "inline-end"))
         put("empty-cells", oneOf("show", "hide"))
+        put("box-decoration-break", oneOf("slice", "clone"))
         put("object-fit", oneOf("fill", "contain", "cover", "none", "scale-down"))
         put("word-break", oneOf("normal", "break-all", "keep-all", "break-word", "auto-phrase"))
         for (p in listOf("overflow-wrap", "word-wrap")) put(p, oneOf("normal", "break-word", "anywhere"))

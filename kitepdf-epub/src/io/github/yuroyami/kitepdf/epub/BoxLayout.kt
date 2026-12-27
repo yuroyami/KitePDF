@@ -2599,6 +2599,12 @@ internal class BoxLayout(
         var space = 0.0
         fun endLine() { maxLine = maxOf(maxLine, line); line = 0.0; space = 0.0; lead = 0.0 }
         fun add(width: Double) { line += lead + space + width; space = 0.0 }
+        // The elements at the place in the text that have both sides on each line.
+        val held = LinkedHashMap<Any, Pair<BoxSide, BoxSide>>()
+        fun hold(c: Cell) {
+            for (o in c.opens) if (o.box.style.sidesOnEachLine) held[o.owner] = BoxSide.both(o.owner, boxContainingWidth(room))
+            for (o in c.closes) held.remove(o.owner)
+        }
         // The text between two things that are no text, measured as it will be set: in its faces, joined, kerned and spaced.
         val text = ArrayList<InlineRun>()
         val sides = frameSides(runs)
@@ -2608,15 +2614,21 @@ internal class BoxLayout(
         fun measureText() {
             if (text.isEmpty()) return
             for (tok in tokenize(text, unhyphenated, contentW = room, sides = { f, start -> sides[f]?.let { (if (start) it.first else it.last) in from..to } ?: false })) when (tok) {
-                is Token.Break -> endLine()
+                is Token.Break -> {
+                    line += held.values.sumOf { it.second.width }
+                    endLine()
+                    line = held.values.sumOf { it.first.width }
+                }
                 is Token.PageStart -> {}
                 is Token.Space -> space += tok.width
                 is Token.Word -> {
                     add(tok.width)
+                    val beside = held.values.sumOf { it.first.width + it.second.width }
                     // A line may break after a dash and a soft hyphen, and with break-all after any letter.
-                    if (tok.breakAll) tok.cells.forEach { maxWord = maxOf(maxWord, it.width + it.padBefore + it.padAfter + lead); lead = 0.0 }
-                    else maxWord = maxOf(maxWord, longestPart(tok, lead))
+                    if (tok.breakAll) tok.cells.forEach { maxWord = maxOf(maxWord, it.room + lead + beside); lead = 0.0 }
+                    else maxWord = maxOf(maxWord, longestPart(tok, lead + beside))
                     lead = 0.0
+                    for (c in tok.cells) hold(c)
                 }
             }
             text.clear()
@@ -2632,7 +2644,7 @@ internal class BoxLayout(
             fun sidesAt(r: Int): Double = sides.entries.sumOf { (f, at) ->
                 val s = f.box.within(boxContainingWidth(room))
                 val rtl = s.direction == Direction.RTL
-                (if (f.starts && at.first == r) (if (rtl) s.boxAfter else s.boxBefore) else 0.0) + if (f.ends && at.last == r) (if (rtl) s.boxBefore else s.boxAfter) else 0.0
+                (if (f.hasStart && at.first == r) (if (rtl) s.boxAfter else s.boxBefore) else 0.0) + if (f.hasEnd && at.last == r) (if (rtl) s.boxBefore else s.boxAfter) else 0.0
             }
             when {
                 run.picture != null -> {
@@ -3148,7 +3160,7 @@ internal class BoxLayout(
         // Only the cells that fit and the few after them that a syllable at the cut may need, as the
         // rest of a long word comes here once for each line of it.
         var room = budget
-        var near = cells.indexOfFirst { room -= it.width + it.padBefore + it.padAfter; room < 0.0 }
+        var near = cells.indexOfFirst { room -= it.room; room < 0.0 }
         near = if (near < 0) cells.size else minOf(cells.size, near + SYLLABLE_CELLS)
         val starts = charStarts(cells.subList(0, near))
         val syllables = WordBreakers.syllableStarts(starts.first)
@@ -3164,7 +3176,7 @@ internal class BoxLayout(
         var best = 0
         var width = 0.0
         for (k in 1 until cells.size) {
-            width += cells[k - 1].width + cells[k - 1].padBefore + cells[k - 1].padAfter
+            width += cells[k - 1].room
             if (joined(k)) continue
             if (width > budget + FIT_SLACK) return if (best == 0 && atLeastOne) k else best
             best = k
@@ -3382,7 +3394,13 @@ internal class BoxLayout(
         val combined: Combined? = null,
         // False for `visibility: hidden` (see InlineRun.visible).
         val visible: Boolean = true,
-    )
+    ) {
+        /** What the line keeps free for the end sides of the elements that start in the cell, less those that end in it (#1469). */
+        val held: Double get() = if (opens.isEmpty() && closes.isEmpty()) 0.0 else opens.sumOf { it.held } + closes.sumOf { it.held }
+
+        /** What the cell asks for on its line: its advance, the sides beside it, and [held]. */
+        val room: Double get() = width + padBefore + padAfter + held
+    }
 
     /** A tate-chu-yoko composition's glyphs at their own advances across the column, in [face] or the generic font. */
     private class Combined(val glyphs: List<TextGlyph>, val face: EmbeddedFace?)
@@ -3455,7 +3473,8 @@ internal class BoxLayout(
         return out
     }
 
-    private fun widthOf(cells: List<Cell>): Double = cells.sumOf { it.width + it.padBefore + it.padAfter }
+    /** The room that [cells] ask for on a line: what they take, and what the elements that go on after them hold for their end side (#1469). */
+    private fun widthOf(cells: List<Cell>): Double = cells.sumOf { it.room }
 
     /** The width of the longest part of [word] that no line break divides, with [lead] points before the first part. */
     private fun longestPart(word: Token.Word, lead: Double): Double {
@@ -4071,15 +4090,13 @@ internal class BoxLayout(
         }
         if (reach.isEmpty()) return
         val width = boxContainingWidth(containingWidth)
-        fun side(o: Any, s: ComputedStyle, left: Boolean, more: Double) =
-            BoxSide(o, left, (if (left) s.boxBefore else s.boxAfter) + more, if (left) s.marginLeftPt else s.marginRightPt)
         // The width of an inline-block counts the sides of the elements in it, so they come first.
         for ((o, r) in reach.entries.sortedBy { it.key is InlineBox }) {
-            val s = boxOf(o).within(width)
-            val rtl = s.direction == Direction.RTL
-            val more = if (o !is InlineBox) 0.0 else content.getValue(o).let { maxOf(0.0, (s.widthPt ?: 0.0) - it, (s.minWidthPt ?: 0.0) - it) }
-            val start = if (o is InlineFrame && !(o.starts && sides(o, true))) null else side(o, s, !rtl, 0.0)
-            val end = if (o is InlineFrame && !(o.ends && sides(o, false))) null else side(o, s, rtl, more)
+            val both = BoxSide.both(o, width) { s ->
+                if (o !is InlineBox) 0.0 else content.getValue(o).let { maxOf(0.0, (s.widthPt ?: 0.0) - it, (s.minWidthPt ?: 0.0) - it) }
+            }
+            val start = both.first.takeUnless { o is InlineFrame && !(o.hasStart && sides(o, true)) }
+            val end = both.second.takeUnless { o is InlineFrame && !(o.hasEnd && sides(o, false)) }
             if (start != null) { r.first.opens += start; r.first.padBefore += start.width }
             if (end != null) { r.last.closes += end; r.last.padAfter += end.width }
             if (o is InlineFrame && o.inside != null) content[o.inside] = (content[o.inside] ?: 0.0) + (start?.width ?: 0.0) + (end?.width ?: 0.0)
@@ -4298,7 +4315,29 @@ internal class BoxLayout(
         var line = ArrayList<Cell>()
         var lineW = 0.0
         var pendingSpaces = ArrayList<Cell>()
+        // The elements that go on after the text on the line and have both of their sides on each line (#1469),
+        // and those of them whose start side the line still needs.
+        val sided = after.any { t -> t is Token.Word && t.cells.any { c -> c.opens.any { it.box.style.sidesOnEachLine } } }
+        val going = LinkedHashSet<Any>()
+        var toOpen = emptyList<Any>()
+        fun open(c: Cell) {
+            for (o in toOpen) BoxSide.both(o, boxContainingWidth(avail)).first.let { c.opens += it; c.padBefore += it.width }
+            if (toOpen.isNotEmpty()) c.opens = outermostFirst(c, c.opens)
+            toOpen = emptyList()
+        }
+        fun closeSides() {
+            if (!sided || line.isEmpty()) return
+            for (c in line) {
+                for (o in c.opens) if (o.box.style.sidesOnEachLine) going += o.owner
+                for (o in c.closes) going -= o.owner
+            }
+            val last = line.last()
+            for (o in going) BoxSide.both(o, boxContainingWidth(avail)).second.let { last.closes += it; last.padAfter += it.width }
+            last.closes = outermostFirst(last, last.closes)
+            toOpen = going.toList()
+        }
         fun commit(end: KiteLineEnd) {
+            closeSides()
             endLine(lines.size, line)
             lines.add(line); ends?.add(end)
             line = ArrayList(); lineW = 0.0; pendingSpaces = ArrayList()
@@ -4345,14 +4384,17 @@ internal class BoxLayout(
             }
             is Token.Space -> { dropBefore(t); when {
                 preserve -> {
+                    open(tok.cell)
                     if (tok.tab > 0.0) {
+                        // What the line holds for the end of an element is no text before the tab.
+                        val lineW = lineW + tok.cell.padBefore - line.sumOf { it.held }
                         // The next stop at least half a space on, as CSS Text 3, 4.2 asks.
                         val half = tok.cell.width / 2
                         var to = (kotlin.math.floor(lineW / tok.tab) + 1) * tok.tab
                         if (to - lineW < half) to += tok.tab
                         tok.cell.width = to - lineW
                     }
-                    line.add(tok.cell); lineW += tok.width
+                    line.add(tok.cell); lineW += tok.cell.room
                 }
                 line.isNotEmpty() -> pendingSpaces.add(tok.cell)
             } }
@@ -4373,6 +4415,7 @@ internal class BoxLayout(
                 var space = spaces.sumOf { it.width }
                 pendingSpaces = ArrayList()
                 while (true) {
+                    open(cells.first())
                     val leading = if (line.isNotEmpty()) space else 0.0
                     // Spaces at the end of the word may hang past the end of the line (#577).
                     val hang = cells.asReversed().takeWhile { isGap(it.cp) }.sumOf { it.width }
@@ -4381,7 +4424,7 @@ internal class BoxLayout(
                     fun width(): Double {
                         val enough = if (whole || cells.size < LONG_WORD) Double.POSITIVE_INFINITY else lineAvail() - lineW - leading + hang + 1.0
                         var sum = 0.0
-                        for (c in cells) { sum += c.width + c.padBefore + c.padAfter; if (sum > enough) break }
+                        for (c in cells) { sum += c.room; if (sum > enough) break }
                         return sum
                     }
                     var w = width()
@@ -4442,7 +4485,7 @@ internal class BoxLayout(
                     } else if (line.isEmpty()) {
                         if (dropsIn(t, cut?.first ?: cells, leading)) continue
                         if (cut == null) {
-                            line.addAll(cells); lineW += cells.sumOf { it.width + it.padBefore + it.padAfter } // unsplittable + nothing before: overflow rather than loop
+                            line.addAll(cells); lineW += widthOf(cells) // unsplittable + nothing before: overflow rather than loop
                             break
                         }
                         val (prefix, rest) = cut
