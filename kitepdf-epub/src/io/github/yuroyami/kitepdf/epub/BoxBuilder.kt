@@ -605,13 +605,15 @@ internal class BoxBuilder(
     /** A canvas's size in points: its `width` or `height` in CSS pixels, at 0.75 point each. */
     private fun canvasSizePt(drawing: KiteXmlNode.Element, name: String): Double? = drawing.attrs[name]?.toDoubleOrNull()?.times(0.75)
 
+    private val COLLAPSING = setOf(WhiteSpaceMode.NORMAL, WhiteSpaceMode.NOWRAP)
+
     /** The displays of generated content that has a block of its own. */
     private val BLOCK_LEVEL = setOf(Display.BLOCK, Display.FLEX, Display.GRID, Display.TABLE, Display.LIST_ITEM)
 
     /** A synthetic block child holding a `display:block` pseudo's content. */
     private fun pseudoBlock(pc: PseudoContent): BlockBox {
-        // A table of white space has no row, as in the clearfix of many books.
-        if (pc.text.isEmpty() || pc.style.display == Display.TABLE && pc.text.isBlank()) return BlockBox(pc.style, emptyList())
+        // White space alone makes no line, as in the clearfix of many books.
+        if (pc.text.isEmpty() || pc.style.whiteSpace in COLLAPSING && pc.text.all(::isAsciiWhitespace)) return BlockBox(pc.style, emptyList())
         val run = InlineRun(
             text = pc.text, fontSizePt = pc.style.fontSizePt,
             bold = pc.style.bold, fontWeight = pc.style.fontWeight, italic = pc.style.italic, family = pc.style.fontFamily,

@@ -553,7 +553,9 @@ internal class StyleResolver(
         // such as a counter, which then makes the rule inert.
         val raw = ordered.lastOrNull { it.first == "content" }?.second ?: return null
         val parts = parseContentValue(raw) ?: return null
-        val style = build(elementStyle, ordered.filter { it.first != "content" }, custom)
+        // An empty table on the line is an empty inline-block.
+        val inLine = ordered.lastOrNull { it.first == "display" }?.second?.trim()?.lowercase() == "inline-table"
+        val style = build(elementStyle, ordered.filter { it.first != "content" }, custom).let { if (inLine && it.display == Display.TABLE) it.copy(display = Display.INLINE_BLOCK) else it }
         // The pseudo-element is the element's first or last child, so its counters run there (#934).
         countersOf(null, listOf(el) + ancestors, ordered, scopeRoot = el)
         val content = generate(parts, el, ancestors, style.quotes)
@@ -1513,6 +1515,10 @@ internal class StyleResolver(
             "box-decoration-break", "-webkit-box-decoration-break" -> b.sidesOnEachLine = v.trim().lowercase() == "clone"
             "backface-visibility", "-webkit-backface-visibility" -> b.hidesBack = v.trim().lowercase() == "hidden"
             "transform-style", "-webkit-transform-style" -> b.keepsSpace = v.trim().lowercase() == "preserve-3d"
+            // These flatten what is inside, and the engine draws none of them on a box of HTML (CSS Transforms 2, 5.1).
+            "clip-path", "filter", "mask", "mask-image", "-webkit-mask-image" -> if (v.trim().lowercase() != "none") b.flattens = true
+            "mix-blend-mode" -> if (v.trim().lowercase() != "normal") b.flattens = true
+            "isolation" -> if (v.trim().lowercase() == "isolate") b.flattens = true
             "object-fit" -> b.objectFit = when (v.trim().lowercase()) {
                 "contain" -> ObjectFit.CONTAIN; "cover" -> ObjectFit.COVER; else -> ObjectFit.FILL
             }
@@ -2129,6 +2135,7 @@ internal class StyleResolver(
         var sidesOnEachLine = false // not inherited
         var hidesBack = false // not inherited
         var keepsSpace = false // not inherited
+        var flattens = false // not inherited
         var writingMode = parent.writingMode // inherited
         var textTransform = parent.textTransform // inherited
         var fullWidth = parent.fullWidth // inherited
@@ -2322,7 +2329,7 @@ internal class StyleResolver(
                 language = language,
                 customProperties = custom,
                 flow = principalMode,
-                keepsSpace = keepsSpace,
+                keepsSpace = keepsSpace && !flattens,
                 transformsAround = around,
                 borderBox = if (borderBox) BorderBoxSizes(widthPt, minWidthPt, maxWidthPt, heightPt, minHeightPt, maxHeightPt) else null,
                 colorAlpha = colorAlpha,

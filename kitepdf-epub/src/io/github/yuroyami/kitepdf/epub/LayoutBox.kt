@@ -103,6 +103,9 @@ internal class BlockBox(
     var marker: String? = null
     var markerColor: CssColor = CssColor.BLACK
 
+    /** Whether the page itself holds the box, so that a share of a height in it is of the page (CSS 2.1, 10.5). */
+    var onPage = false
+
     /** The rules between this block's columns, one box each with a left border, when it has columns (#34). */
     val columnRules = ArrayList<BlockBox>()
 }

@@ -83,7 +83,7 @@ class VerticalSidesTest {
             close(5.0, r.top, "$mode $float margin-top")
         }
         for (mode in modes) {
-            val half = layout(mode, "<div style='width:50%;height:50%;margin-top:10%'>縦</div>")
+            val half = layout(mode, "<div style='width:50%;height:50%;margin-top:10%'>縦</div>", "html,body{width:100%}")
             val r = half.rect(half.child(0))
             close(150.0, r.width, "$mode a share of the page's width")
             close(250.0, r.height, "$mode a share of its height")

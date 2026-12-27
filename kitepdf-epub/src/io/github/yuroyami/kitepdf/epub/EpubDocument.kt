@@ -1039,7 +1039,7 @@ public class EpubDocument internal constructor(
      * y = 0, so a chapter's geometry never depends on the chapters before it.
      */
     private fun chapterRoot(chapter: Int, docRoot: BlockBox): BlockBox =
-        BlockBox(ComputedStyle.initial(settings.fontSize, direction = directionFor(chapter)), listOf(docRoot))
+        BlockBox(ComputedStyle.initial(settings.fontSize, direction = directionFor(chapter)), listOf(docRoot.also { it.onPage = true }))
 
     private fun fixedSpine(chapter: Int, showsPicture: (String) -> Boolean): FixedSpine? {
         if (!parsed.isFixed(chapter)) return null

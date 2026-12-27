@@ -155,7 +155,7 @@ internal object Paginator {
         gatherUnits(root, emptyList(), all, pageContentHeight)
         // A unit that no page can show opens none, and joins the page of the text around it.
         val hiders = HashMap<Unit_, LayoutBox>()
-        for (u in all) hiderOf(u, if (vertical) pageHeight else pageWidth, margin)?.let { hiders[u] = it }
+        for (u in all) if (u.line != null || u.image != null || u.owner.embed != null) hiderOf(u, if (vertical) pageHeight else pageWidth, margin)?.let { hiders[u] = it }
         val ordered = if (hiders.isEmpty()) all else all.filter { it !in hiders }
         val firstOf = HashMap<LayoutBox, Unit_>()
         val lastOf = HashMap<LayoutBox, Unit_>()
@@ -211,9 +211,13 @@ internal object Paginator {
         var cur = ArrayList<Unit_>()
         var forceNext = false
 
+        // Whether the page has more than blocks that show nothing.
+        var filled = false
+
         fun page(nextStart: Double, carry: List<Unit_>) {
             starts.add(curStart); buckets.add(cur)
             cur = ArrayList(carry); curStart = nextStart
+            filled = cur.any { !it.isBlank }
         }
 
         for (u in units) {
@@ -229,7 +233,7 @@ internal object Paginator {
                     cur.add(u)
                 }
                 // No page holds only blocks that show nothing.
-                forcedBefore && cur.any { !it.isBlank } -> { page(startOf(u, u, forced = true, closed = cur.maxOf { it.bottom }), emptyList()); cur.add(u) }
+                forcedBefore && filled -> { page(startOf(u, u, forced = true, closed = cur.maxOf { it.bottom }), emptyList()); cur.add(u) }
                 u.bottom > curStart + pageContentHeight -> {
                     val readerStart = cur.indexOfLast { it.line?.readerPageStart == true }
                     val pull = pullback(u, cur, pageContentHeight).let {
@@ -242,8 +246,11 @@ internal object Paginator {
                 }
                 else -> cur.add(u)
             }
+            if (!u.isBlank) filled = true
             if (u.breakAfter) forceNext = true
         }
+        // Nor is the last page one of them.
+        if (!filled && buckets.isNotEmpty()) { buckets.last().addAll(cur); cur = ArrayList() }
         starts.add(curStart); buckets.add(cur)
 
         // Drop a trailing empty page: content ending exactly on a page boundary or a
@@ -457,12 +464,17 @@ internal object Paginator {
                 if (box.embed != null) out.add(Unit_(box.y, box.bottom, null, null, box, 0, 1, chain))
                 val held = out.size
                 for (c in box.children) gatherUnits(c, chain, out, pageHeight)
-                // A block without text still breaks the page where the book asks for it.
-                if (out.size == held && (box.style.breakBefore || box.style.breakAfter)) {
-                    out.add(Unit_(box.y, box.y, null, null, box, 0, 1, chain).also { it.isBlank = !decorated(box) })
-                }
+                if (out.size == held) gatherBreak(box, chain, out)
             }
-            is TableBox -> for (r in box.rows) for (cell in r.cells) gatherUnits(cell, chain + r, out, pageHeight)
+            is TableBox -> {
+                val held = out.size
+                for (r in box.rows) {
+                    val before = out.size
+                    for (cell in r.cells) gatherUnits(cell, chain + r, out, pageHeight)
+                    if (out.size == before) gatherBreak(r, chain + r, out)
+                }
+                if (out.size == held) gatherBreak(box, chain, out)
+            }
             is TableRowBox -> {}
             is TextBlockBox -> for (l in box.lines) l.owner?.let { o ->
                 // A float is a unit of its own, as one beside the block is, so it moves to the next page when it does not fit (#1192).
@@ -478,6 +490,13 @@ internal object Paginator {
             }
             is ImageBox -> out.add(Unit_(box.y, box.bottom, null, box, box, 0, 1, chain))
         }
+    }
+
+    /** A unit for [box], which holds none, when the book asks for a page break there. Only the flow of the page breaks it. */
+    private fun gatherBreak(box: LayoutBox, chain: List<LayoutBox>, out: MutableList<Unit_>) {
+        if (!box.style.breakBefore && !box.style.breakAfter) return
+        if (chain.any { it !is TextBlockBox && (it.style.outOfFlow || it.inColumns) }) return
+        out.add(Unit_(box.y, box.y, null, null, box, 0, 1, chain).also { it.isBlank = !decorated(box) })
     }
 
     /**

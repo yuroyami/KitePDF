@@ -129,4 +129,70 @@ class GeneratedBoxTest {
         assertEquals(setOf("back"), colors("rotateY(180deg)"))
         assertEquals(setOf("front"), colors("rotateY(180deg)", style = ""), "a flat box turns as one picture")
     }
+
+    /** The red pixels of the first page of a book of 100 by 100 points without margins, as left, top, right and bottom in points. */
+    private fun red(body: String, css: String = ""): List<Int> {
+        val page = EpubDocument.open(
+            EpubFixtures.epub("<style>body,p{margin:0;font-size:10pt;line-height:20pt} .r{background:#f00} $css</style>$body"),
+            EpubSettings(pageWidth = 100.0, pageHeight = 100.0, margin = 0.0),
+        ).pages[0]
+        val canvas = KiteRasterCanvas(100, 100)
+        canvas.clear(RgbColor.WHITE)
+        page.renderTo(canvas, KiteMatrix(1.0, 0.0, 0.0, -1.0, 0.0, 100.0))
+        val raster = canvas.toRaster()
+        val at = (0 until 10_000).filter { raster[it % 100, it / 100] and 0xFFFFFF == 0xFF0000 }
+        return if (at.isEmpty()) emptyList() else listOf(at.minOf { it % 100 }, at.minOf { it / 100 }, at.maxOf { it % 100 } + 1, at.maxOf { it / 100 } + 1)
+    }
+
+    @Test
+    fun a_share_of_the_page_reaches_the_boxes_of_a_book() {
+        val full = "html,body{height:100%}"
+        val half = "<div class='r' style='height:50%'>&#160;</div>"
+        assertEquals(listOf(0, 0, 100, 50), red(half, full))
+        assertEquals(listOf(0, 0, 100, 20), red(half), "the body has no height")
+        assertEquals(listOf(0, 40, 100, 60), red("<div style='height:100%;display:flex;align-items:center'><p class='r' style='width:100%'>&#160;</p></div>", full))
+        assertEquals(
+            listOf(0, 40, 100, 60),
+            red("<table style='height:100%;width:100%;border-spacing:0'><tr><td style='vertical-align:middle;padding:0'><p class='r'>&#160;</p></td></tr></table>", full),
+        )
+        assertEquals(2, book("<style>$full</style><div style='height:100%'>a</div><div style='height:100%'>b</div>").pages.size)
+    }
+
+    @Test
+    fun a_share_in_an_item_is_of_the_height_that_it_stretches_to() {
+        val bar = "<div style='width:10pt'><div class='r' style='height:100%'></div></div>"
+        val tall = "<div style='width:20pt;height:60pt'></div>"
+        assertEquals(listOf(0, 0, 10, 60), red("<div style='display:flex'>$bar$tall</div>"))
+        assertEquals(listOf(0, 0, 10, 60), red("<div style='display:grid;grid-template-columns:10pt 20pt'>$bar$tall</div>"))
+        assertEquals(listOf(0, 0, 100, 20), red("<div style='display:flex;flex-direction:column;height:80pt'><div class='r' style='height:25%'></div></div>"))
+        assertEquals(listOf(0, 0, 100, 20), red("<div style='display:grid;height:80pt'><div class='r' style='height:25%'></div></div>"))
+        val row = "<table style='border-spacing:0;height:80pt'><tr><td style='padding:0;width:10pt'><div class='r' style='height:100%'></div></td></tr></table>"
+        assertEquals(listOf(0, 0, 10, 80), red(row))
+    }
+
+    @Test
+    fun an_inline_block_without_text_wraps_and_an_empty_element_hangs_out() {
+        val button = "<p style='width:40pt'>aaaaaa <span class='r' style='display:inline-block;padding:0 10pt'><i style='padding:0 6pt'></i></span></p>"
+        val (left, top) = red(button)
+        assertTrue(left == 0 && top >= 15, "the box is on the second line: $left, $top")
+        // In right-to-left text it hangs out on the left, and the text stays.
+        val text = "<p dir='rtl' style='width:50pt;margin-left:40pt'><span style='display:inline-block;width:45pt;height:9pt;background:#f00'></span>%s</p>"
+        assertEquals(red(text.replace("%s", "")), red(text.replace("%s", " <a href='#x' style='padding-right:12pt'></a>")))
+    }
+
+    @Test
+    fun only_the_flow_of_the_page_breaks_it() {
+        for (style in listOf("float:left", "position:absolute")) {
+            assertEquals(1, book("<p>a</p><div style='$style;page-break-before:always'></div><p>b</p>").pages.size, style)
+        }
+        assertEquals(1, book("<p>a</p><p style='page-break-before:always'></p>").pages.size, "no blank page at the end")
+        assertEquals(2, book("<p>a</p><div style='page-break-after:always;height:0;overflow:hidden'></div><p>b</p>").pages.size)
+        assertEquals(2, book("<p>a</p><table style='page-break-after:always'></table><p>b</p>").pages.size)
+    }
+
+    @Test
+    fun thousands_of_empty_elements_lay_out_in_one_go() {
+        val many = "<p>" + "<span style='padding:0 1pt'></span>".repeat(20_000) + "</p>" + "<div style='page-break-after:always'></div>".repeat(20_000)
+        assertEquals(1, book(many).pages.size)
+    }
 }

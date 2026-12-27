@@ -226,15 +226,15 @@ internal class BoxLayout(
     /** What a percentage of a height counts from in the box being laid out. */
     private var heightBase = HeightBase.PAGE
 
-    /** The box that the page holds, whose children count from the page. */
-    private var pageRoot: BlockBox? = null
-
     /**
      * What a percentage of a height counts from (CSS 2.1, 10.5): the height [of] the box around, or the page, whose height the
      * styles have resolved it against. In a box without a height of its own it is `auto`.
      */
     private class HeightBase private constructor(private val height: Double?) {
         fun resolve(style: ComputedStyle, width: Double): ComputedStyle = if (this === PAGE) style.within(width) else style.placedIn(width, height)
+
+        /** The same for a picture, which fills the page where the height around it is unknown, as a cover does in most readers. */
+        fun resolvePicture(style: ComputedStyle, width: Double): ComputedStyle = if (height == null) style.within(width) else style.placedIn(width, height)
 
         companion object {
             val PAGE = HeightBase(null)
@@ -270,7 +270,7 @@ internal class BoxLayout(
         pageCb.left = 0.0; pageCb.top = 0.0
         pageCb.width = contentWidth; pageCb.height = contentHeight ?: 0.0
         currentCb = pageCb
-        heightBase = HeightBase.PAGE; pageRoot = root
+        heightBase = HeightBase.PAGE; root.onPage = true; stretches = 0
         return Run(root, contentHeight)
     }
 
@@ -439,7 +439,7 @@ internal class BoxLayout(
             s.heightPt == null && (s.minHeightPt ?: 0.0) <= 0.0
 
         /** Whether the margins of this box meet when nothing is in it, as they do with a height of 0 too (CSS 2.1, 8.3.1). */
-        private val emptyCollapses: Boolean = bottomCollapses || above != null && !opensContext && s.borderBottom.effective == 0.0 && s.paddingBottomPt == 0.0 &&
+        private val emptyCollapses: Boolean get() = bottomCollapses || above != null && !opensContext && s.borderBottom.effective == 0.0 && s.paddingBottomPt == 0.0 &&
             s.heightPt == 0.0 && (s.minHeightPt ?: 0.0) <= 0.0
 
         /** The bottom margin of the last child that passes through this box's bottom, once [close] has run. */
@@ -472,11 +472,8 @@ internal class BoxLayout(
             contentTop = box.y + s.borderTop.effective + s.paddingTopPt
 
             cursorY = contentTop
-            heightBase = when {
-                // A box around the page's text without a height of its own, such as `body`, leaves the page to its children.
-                (box.pageElement != null || box === pageRoot) && s.heightPt == null -> heightAround
-                else -> HeightBase.of((s.heightPt ?: forcedHeight?.let { it - verticalInsets(s) })?.let { h -> h.coerceAtMost(s.maxHeightPt ?: h).coerceAtLeast(s.minHeightPt ?: 0.0) })
-            }
+            val definite = definiteHeight(s, forcedHeight)
+            heightBase = if (box.onPage && definite == null) HeightBase.PAGE else HeightBase.of(definite)
             if (opensContext) activeFloats = ArrayList()
             floatsBefore = activeFloats.size
             // A flex or grid container places its children as items instead of stacking them (#33, #35),
@@ -486,7 +483,6 @@ internal class BoxLayout(
             val columnCount = if (itemLayout || vertical) 1 else s.columns.countIn(contentW, gap)
             children = if (itemLayout || columnCount > 1) emptyList() else box.children
             if (itemLayout) {
-                val definite = (s.heightPt ?: forcedHeight?.let { it - verticalInsets(s) })?.let { h -> h.coerceAtMost(s.maxHeightPt ?: h).coerceAtLeast(s.minHeightPt ?: 0.0) }
                 cursorY += if (s.display == Display.GRID) layoutGrid(box, contentLeft, contentW, contentTop, definite)
                 else layoutFlex(box, contentLeft, contentW, contentTop, definite)
             } else if (columnCount > 1) {
@@ -781,6 +777,35 @@ internal class BoxLayout(
         rtl -> free - s.marginRightPt
         else -> s.marginLeftPt
     }
+
+    /** The content height that a box of style [s] has before its content is laid out, with its limits, or null for none. */
+    private fun definiteHeight(s: ComputedStyle, forced: Double?): Double? {
+        val own = s.heightPt ?: if (forced == null) return null else forced - verticalInsets(s)
+        return own.coerceAtMost(s.maxHeightPt ?: own).coerceAtLeast(s.minHeightPt ?: 0.0)
+    }
+
+    /** How often this layout has set an item again for its height (see [stretch]). */
+    private var stretches = 0
+
+    /**
+     * Makes the item [b] of a flex or grid container [height] high, which is then the height that the shares in it are of
+     * (CSS Flexbox 1, 9.4 and 9.8). Only an item with such a share in it is laid out again.
+     */
+    private fun stretch(b: LayoutBox, height: Double) {
+        val to = maxOf(b.borderBoxHeight, height)
+        if (b is BlockBox && b.children.any(::sharesHeight) && stretches < MAX_STRETCHES) {
+            stretches++
+            layoutBlock(b, b.x, b.borderBoxWidth, b.y, forcedWidth = b.borderBoxWidth, forcedHeight = to)
+        }
+        b.borderBoxHeight = maxOf(b.borderBoxHeight, to)
+    }
+
+    /** Whether a height of [b], or of what is on its lines, is a share of the height around it. */
+    private fun sharesHeight(b: LayoutBox): Boolean =
+        if (b is TextBlockBox) b.runs.any { r -> hasHeightShare(r.box?.style) || hasHeightShare(r.picture?.style) || hasHeightShare(r.block?.style) || hasHeightShare(r.aside?.style) }
+        else hasHeightShare(b.style)
+
+    private fun hasHeightShare(s: ComputedStyle?): Boolean = s?.percents?.keys?.any { it == "height" || it == "min-height" || it == "max-height" } == true
 
     /** Whether [box] starts a block formatting context of its own (CSS 2.1, 9.4.1), which floats outside do not reach into (#1193). */
     private fun opensContext(box: BlockBox): Boolean {
@@ -1214,7 +1239,7 @@ internal class BoxLayout(
         /** True while [contentW] is no room yet, but a measure of the content: an svg with a ratio and no size has its viewBox size then. */
         measuring: Boolean = false,
     ) {
-        val st = placed ?: box.style.within(contentW)
+        val st = placed ?: heightBase.resolvePicture(box.style, contentW)
         val ew = st.pageWidthPt ?: st.attrWidth(box.attrWidth)
         val eh = st.pageHeightPt ?: st.attrHeight(box.attrHeight)
         // A remote picture whose box is sized on both sides keeps that box whether or not its
@@ -1470,7 +1495,7 @@ internal class BoxLayout(
                     // A box whose height is auto grows to the line, and its content stays at its top.
                     // An image keeps its aspect ratio instead of stretching.
                     if (b !is ImageBox && (b is TextBlockBox || heightBase.resolve(b.style, contentW).heightPt == null)) {
-                        b.borderBoxHeight = maxOf(b.borderBoxHeight, cross - top - marginBottom(b))
+                        stretch(b, cross - top - marginBottom(b))
                     }
                     top
                 }
@@ -1490,6 +1515,7 @@ internal class BoxLayout(
         for (item in items) {
             val b = item.box
             val s = b.style
+            val inHeight = heightBase.resolve(s, contentW)
             val anonymous = b is TextBlockBox
             val left = if (anonymous || s.marginLeftAuto) 0.0 else s.marginLeftPt
             val right = if (anonymous || s.marginRightAuto) 0.0 else s.marginRightPt
@@ -1508,16 +1534,18 @@ internal class BoxLayout(
             item.base = when (val basis = item.flex.basis) {
                 is FlexBasis.Length -> flexBase(b, basis.pt, insets)
                 is FlexBasis.Percent -> definiteHeight?.let { flexBase(b, basis.fraction * it, insets) } ?: content
-                else -> if (!anonymous && b !is ImageBox && s.heightPt != null) s.heightPt + insets else content
+                else -> if (!anonymous && b !is ImageBox && inHeight.heightPt != null) inHeight.heightPt + insets else content
             }
             // Laid-out content is never cut, so an item never shrinks below it.
             item.min = content
-            item.max = maxOf(content, if (!anonymous && s.maxHeightPt != null) s.maxHeightPt + insets else Double.MAX_VALUE)
+            item.max = maxOf(content, if (!anonymous && inHeight.maxHeightPt != null) inHeight.maxHeightPt + insets else Double.MAX_VALUE)
             item.hypo = item.base.coerceIn(item.min, item.max)
         }
         val mainSize = definiteHeight ?: (items.sumOf { it.marginStart + it.hypo + it.marginEnd } + gap * (items.size - 1))
         resolveFlexibleLengths(items, mainSize - gap * (items.size - 1))
-        for (item in items) item.box.borderBoxHeight = maxOf(item.box.borderBoxHeight, item.target)
+        for (item in items) {
+            if (definiteHeight != null) stretch(item.box, item.target) else item.box.borderBoxHeight = maxOf(item.box.borderBoxHeight, item.target)
+        }
         val free = mainSize - items.sumOf { it.outer } - gap * (items.size - 1)
         val justify = when (fs.justify) {
             FlexJustify.LEFT, FlexJustify.RIGHT -> FlexJustify.START
@@ -1637,14 +1665,18 @@ internal class BoxLayout(
             is ImageBox -> {
                 // The image's own margins would narrow and move it, so they sit outside the room it gets.
                 // The item's width already took in a width in percent of the container (#1203).
-                val s = heightBase.resolve(b.style, width).let { if (b.style.percents?.containsKey("width") == true) it.copy(widthPt = (width - horizontalInsets(it)).coerceAtLeast(0.0)) else it }
-                val mL = if (s.marginLeftAuto) 0.0 else s.marginLeftPt
-                val mR = if (s.marginRightAuto) 0.0 else s.marginRightPt
-                layoutImage(b, left - mL, width + mL + mR, top, s)
+                layoutFlexPicture(b, left, top, width)
             }
             is TableBox -> layoutTable(b, left, width, top)
             is TableRowBox -> {}
         }
+    }
+
+    private fun layoutFlexPicture(b: ImageBox, left: Double, top: Double, width: Double) {
+        val s = heightBase.resolve(b.style, width).let { if (b.style.percents?.containsKey("width") == true) it.copy(widthPt = (width - horizontalInsets(it)).coerceAtLeast(0.0)) else it }
+        val mL = if (s.marginLeftAuto) 0.0 else s.marginLeftPt
+        val mR = if (s.marginRightAuto) 0.0 else s.marginRightPt
+        layoutImage(b, left - mL, width + mL + mR, top, s)
     }
 
     /**
@@ -1977,7 +2009,10 @@ internal class BoxLayout(
         }
         fun areaWidth(item: GridItem) = (item.col until item.col + item.colSpan).sumOf { cols[it].base } + (colGap + colBetween) * (item.colSpan - 1)
 
-        // Each item lays out at its area's width, or at its own width when it does not stretch.
+        // Each item lays out at its area's width, or at its own width when it does not stretch. The height of its area is
+        // known only after the rows.
+        val around = heightBase
+        heightBase = HeightBase.AUTO
         for (item in items) {
             val b = item.box
             val left = if (b is TextBlockBox || b.style.marginLeftAuto) 0.0 else b.style.marginLeftPt
@@ -1992,6 +2027,7 @@ internal class BoxLayout(
             layoutFlexItem(b, contentLeft, contentTop, width)
         }
 
+        heightBase = around
         val rowTracks = List(rowCount) { GridTrackSize(rows.getOrNull(it) ?: g.autoRows) }
         sizeGridRows(rowTracks, items, definiteHeight, rowGap, stretch = s.flex.alignContent == FlexJustify.STRETCH)
         val used = rowTracks.sumOf { it.base } + rowGap * (rowCount - 1)
@@ -2010,6 +2046,11 @@ internal class BoxLayout(
             val anonymous = b is TextBlockBox
             val mL = if (anonymous || b.style.marginLeftAuto) 0.0 else b.style.marginLeftPt
             val mR = if (anonymous || b.style.marginRightAuto) 0.0 else b.style.marginRightPt
+            if ((b is BlockBox || b is ImageBox) && hasHeightShare(b.style)) {
+                heightBase = HeightBase.of(areaH)
+                layoutFlexItem(b, contentLeft, contentTop, if (b is ImageBox) (areaW - mL - mR).coerceAtLeast(0.0) else b.borderBoxWidth)
+                heightBase = around
+            }
             val mT = marginTop(b)
             val mB = marginBottom(b)
             val slackX = areaW - mL - b.borderBoxWidth - mR
@@ -2021,8 +2062,8 @@ internal class BoxLayout(
             // Columns run from the right edge in a right-to-left container.
             val x = if (rtl) contentLeft + contentW - colX[item.col] - dx - b.borderBoxWidth else contentLeft + colX[item.col] + dx
             val align = item.flex.alignSelf.takeIf { it != FlexAlign.AUTO } ?: s.flex.alignItems
-            if (align == FlexAlign.STRETCH && b !is ImageBox && (anonymous || heightBase.resolve(b.style, contentW).heightPt == null)) {
-                b.borderBoxHeight = maxOf(b.borderBoxHeight, areaH - mT - mB)
+            if (align == FlexAlign.STRETCH && b !is ImageBox && (anonymous || b.style.heightPt == null)) {
+                stretch(b, areaH - mT - mB)
             }
             val slackY = areaH - mT - b.borderBoxHeight - mB
             val dy = mT + when (align) {
@@ -2260,13 +2301,13 @@ internal class BoxLayout(
     ) {
         // The height of a row is known only after its cells.
         val around = heightBase
+        val style = placed ?: around.resolve(box.style, availWidth)
         heightBase = HeightBase.AUTO
-        layoutTableGrid(box, contentLeft, availWidth, topY, placed, rtl)
+        layoutTableGrid(box, contentLeft, availWidth, topY, style, rtl)
         heightBase = around
     }
 
-    private fun layoutTableGrid(box: TableBox, contentLeft: Double, availWidth: Double, topY: Double, placed: ComputedStyle?, rtl: Boolean) {
-        val s = placed ?: box.style.within(availWidth)
+    private fun layoutTableGrid(box: TableBox, contentLeft: Double, availWidth: Double, topY: Double, s: ComputedStyle, rtl: Boolean) {
         val bL = s.borderLeft.effective; val bR = s.borderRight.effective
         // border-spacing (or the cellspacing hint) separates cells; collapse zeroes it.
         val spacing = if (s.borderCollapse) 0.0 else s.borderSpacingPt.coerceAtLeast(0.0)
@@ -2527,6 +2568,7 @@ internal class BoxLayout(
             val cur = (cell.gridRow..last).sumOf { rowHeight[it] }
             if (cell.borderBoxHeight > cur) rowHeight[last] += cell.borderBoxHeight - cur
         }
+        val definite = growRows(box, s, rowHeight, spacing)
         // Row top offsets INCLUDING the leading + interior gutters.
         val rowY = DoubleArray(rowCount + 1)
         rowY[0] = spacing
@@ -2541,6 +2583,8 @@ internal class BoxLayout(
         // laid the cell out at its width already, so it moves as it is: laying it
         // out again doubled the layout at each level of nested tables (#859).
         for (cell in allCells) {
+            // The shares in a cell are of its height once that is known.
+            if (definite && cell.children.any(::sharesHeight)) stretch(cell, rowY[(cell.gridRow + cell.rowspan).coerceAtMost(rowCount)] - spacing - rowY[cell.gridRow])
             shiftSubtree(cell, 0.0, rowY[cell.gridRow])
             val natural = cell.borderBoxHeight
             val lastRow = (cell.gridRow + cell.rowspan).coerceAtMost(rowCount)
@@ -2558,6 +2602,27 @@ internal class BoxLayout(
 
         val cellsBottom = rowY[rowCount] // includes the trailing gutter
         box.borderBoxHeight = s.borderTop.effective + s.paddingTopPt + cellsBottom + s.paddingBottomPt + s.borderBottom.effective
+    }
+
+    /**
+     * Grows the rows of [box] to their own heights and to that of the table (CSS 2.1, 17.5.3), and returns whether any of
+     * them has one. What the table has left goes to the rows without a height of their own, by what they hold.
+     */
+    private fun growRows(box: TableBox, s: ComputedStyle, heights: DoubleArray, spacing: Double): Boolean {
+        val whole = definiteHeight(s, null)?.let { it - spacing * (heights.size + 1) }
+        val base = HeightBase.of(whole)
+        val open = ArrayList<Int>()
+        for ((r, row) in box.rows.withIndex()) {
+            val own = base.resolve(row.style, 0.0).heightPt
+            if (own == null) open += r else heights[r] = maxOf(heights[r], own)
+        }
+        val free = (whole ?: 0.0) - heights.sum()
+        if (free > 0.0) {
+            val growing = open.ifEmpty { heights.indices.toList() }
+            val held = growing.sumOf { heights[it] }
+            for (r in growing) heights[r] += if (held > 0.0) free * heights[r] / held else free / growing.size
+        }
+        return whole != null || open.size < heights.size
     }
 
     private fun spread(arr: DoubleArray, start: Int, span: Int, total: Double) {
@@ -3043,6 +3108,8 @@ internal class BoxLayout(
             val (lineWidth, interiorSpaces) = measure(cells)
             val firstIndent = if (i == 0) textIndent else 0.0
             val slack = (lineAvail - lineWidth - firstIndent).coerceAtLeast(0.0)
+            // An empty element that hangs out at the end of a right-to-left line does so on the left.
+            val hanging = if (rtl && lineWidth + firstIndent > lineAvail) cellLines[i].takeLastWhile { it.hangs }.sumOf { it.room } else 0.0
             val lastOfRun = i == cellLines.lastIndex || ends.getOrNull(i) == KiteLineEnd.HARD ||
                 i + 1 in readerStarts
             val lineAlign = if (lastOfRun) lastAlign else align
@@ -3060,6 +3127,7 @@ internal class BoxLayout(
             val alignOffset = when {
                 // The line of a text field that is wider than the field goes past its start or its end (#1423).
                 style.fieldLine != null && past > 0.0 -> if ((style.fieldLine == FieldLine.END) != rtl) -past else 0.0
+                hanging > 0.0 -> -minOf(hanging, past)
                 stretched -> 0.0
                 lineAlign == TextAlign.RIGHT -> slack
                 lineAlign == TextAlign.CENTER -> slack / 2
@@ -3483,6 +3551,9 @@ internal class BoxLayout(
         // False for `visibility: hidden` (see InlineRun.visible).
         val visible: Boolean = true,
     ) {
+        /** Whether it is an element without text, which may hang out at the end of a line. One in an inline-block is part of that box. */
+        val hangs: Boolean get() = anchor && box == null
+
         /** What the line keeps free for the end sides of the elements that start in the cell, less those that end in it (#1469). */
         val held: Double get() = if (opens.isEmpty() && closes.isEmpty()) 0.0 else opens.sumOf { it.held } + closes.sumOf { it.held }
 
@@ -3615,24 +3686,27 @@ internal class BoxLayout(
      * an empty element at the start of a line to the text after it too (#1470).
      */
     private fun joinAnchors(tokens: ArrayList<Token>, asides: List<Aside>) {
-        if (tokens.none { it is Token.Word && it.cells.all(Cell::anchor) }) return
+        fun isPlace(token: Token) = token is Token.Word && token.cells.all { it.hangs }
+        if (tokens.none(::isPlace)) return
         val out = ArrayList<Token>(tokens.size)
         // Where each token has gone.
         val places = IntArray(tokens.size + 1)
+        // The cells of the places that wait for the word after them.
+        val held = ArrayList<Cell>()
         for ((i, token) in tokens.withIndex()) {
-            val last = out.lastOrNull() as? Token.Word
-            val held = last?.takeIf { token is Token.Word && it.cells.all(Cell::anchor) }
-            if (held != null && token is Token.Word && (held.cells.last().opensText || (out.getOrNull(out.size - 2)).let { it == null || it is Token.Break })) {
-                places[i] = out.lastIndex
-                val n = held.cells.size
-                out[out.lastIndex] = Token.Word(
-                    held.cells + token.cells, held.width + token.width, token.breaks.map { BreakPoint(it.at + n, it.inside, it.hyphen, it.language) },
+            places[i] = out.size
+            if (isPlace(token) && i < tokens.lastIndex && tokens[i + 1] is Token.Word &&
+                ((token as Token.Word).cells.last().opensText || held.isNotEmpty() || out.lastOrNull().let { it == null || it is Token.Break })
+            ) {
+                held += token.cells
+            } else if (held.isNotEmpty() && token is Token.Word) {
+                val n = held.size
+                out += Token.Word(
+                    held + token.cells, widthOf(held) + token.width, token.breaks.map { BreakPoint(it.at + n, it.inside, it.hyphen, it.language) },
                     token.overflowWrap, token.breakAll, token.lineBreak, token.language,
                 )
-            } else {
-                places[i] = out.size
-                out += token
-            }
+                held.clear()
+            } else out += token
         }
         places[tokens.size] = out.size
         for (a in asides) a.token = places[a.token.coerceAtMost(tokens.size)]
@@ -3671,7 +3745,7 @@ internal class BoxLayout(
      */
     private fun inlinePicture(
         box: ImageBox, contentW: Double, imageRoom: Double, parentFontSize: Double,
-        style: ComputedStyle = if (boxContainingWidth(contentW) > 0.0) box.style.within(contentW) else withoutShares(box.style),
+        style: ComputedStyle = if (boxContainingWidth(contentW) > 0.0) heightBase.resolvePicture(box.style, contentW) else withoutShares(box.style),
         measuring: Boolean = contentW >= FLEX_UNBOUNDED,
     ): BoxMetrics? {
         val over = if (style.flow == WritingMode.VERTICAL_LR) style.marginBottomPt else style.marginTopPt
@@ -4570,7 +4644,7 @@ internal class BoxLayout(
                         w = width()
                     }
                     // An element without text ends the line that it follows, and its sides hang out of it when they do not fit.
-                    val fits = lineW + leading + w - hang <= lineAvail() + FIT_SLACK || cells.all { it.anchor } && line.isNotEmpty()
+                    val fits = lineW + leading + w - hang <= lineAvail() + FIT_SLACK || cells.all { it.hangs } && line.isNotEmpty()
                     if (fits || whole) {
                         if (dropsIn(t, cells, leading)) continue
                         if (line.isNotEmpty() && space > 0.0) { line.addAll(spaces); lineW += space }
@@ -4870,7 +4944,7 @@ internal class BoxLayout(
             if (c.picture != null && c.box == null) c.atom?.let { out[c.picture] = it }
         }
         for ((b, own) in byBox) {
-            val s = b.within(boxContainingWidth(contentW))
+            val s = heightBase.resolve(b.style, boxContainingWidth(contentW))
             val text = lineExtent(own, s)
             // The lines of vertical-lr have their over side at their end, so a size over that of the text goes there.
             val turned = s.flow == WritingMode.VERTICAL_LR
@@ -5465,6 +5539,9 @@ internal class BoxLayout(
 
         /** How often one layout sets boxes beside floats again, before it takes them as they come. */
         const val MAX_BESIDE_RETRIES = 10_000
+
+        /** How often one layout sets items again at the height that they stretch to, before it leaves them as they are. */
+        const val MAX_STRETCHES = 2_000
 
         /** The most tracks a grid has on either axis, which bounds a hostile line number or span (#35). */
         const val GRID_MAX_TRACKS = 1000
