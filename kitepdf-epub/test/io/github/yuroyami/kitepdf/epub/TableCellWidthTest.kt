@@ -37,6 +37,20 @@ class TableCellWidthTest {
         assertEquals(76.0, x(share, "y"), 0.05)
     }
 
+    /** Text as wide as its column stands on one line (#1472). */
+    @Test
+    fun a_text_that_fits_its_column_exactly() {
+        for (words in listOf("ab cd", "nine words", "to be or not", "a quick fox")) {
+            val probe = layoutOf("<p>$words</p>", "p{margin:0}", width = 304.0).lineOf(words.substringAfterLast(' '))
+            val width = probe.right
+            val box = layoutOf("""<table><tr><td style="width:${width}pt">$words $words</td><td>x</td></tr></table>""", css, width = 304.0)
+            val lines = box.all().filterIsInstance<TextBlockBox>().first().lines.size
+            assertEquals(2, lines, "$words in $width")
+            val percent = layoutOf("""<table style="width:${width * 2}pt"><tr><td style="width:50%">$words $words</td><td style="width:50%">x</td></tr></table>""", css, width = 304.0)
+            assertEquals(2, percent.all().filterIsInstance<TextBlockBox>().first().lines.size, "$words in half of ${width * 2}")
+        }
+    }
+
     @Test
     fun a_width_in_points_holds_over_longer_text_in_another_row() {
         val long = "nine words that would like one line for themselves"

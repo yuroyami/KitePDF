@@ -967,6 +967,7 @@ internal class BoxBuilder(
         // block, and attach to the enclosing block when none follows.
         el.attrs["id"]?.let { anchorSink.add(it); inl.mark(it) }
         if (el.tag == "a") el.attrs["name"]?.let { anchorSink.add(it); inl.mark(it) }
+        if (el.tag == "wbr") inl.addWordBreak(outerStyle)
 
         val link = if (el.tag == "a") el.attrs["href"]?.takeIf { it.isNotBlank() }?.let(::resolveLink) else null
         if (link != null) inl.beginLink(link)
@@ -1615,6 +1616,9 @@ internal class BoxBuilder(
             runs.add(InlineRun("", fontSizePt = 0.0, hardBreak = true, clear = clear))
             pendingSpace = false; lastWasBreak = true; lastCp = 0
         }
+
+        /** A `<wbr>`, where the line can break also in text that does not wrap (HTML, 4.5.28). */
+        fun addWordBreak(style: ComputedStyle) { runs.add(makeRun("", style).copy(wordBreak = true)) }
 
         /** A `<math>` element: one U+FFFC run carrying the formula (#32). */
         fun addMath(math: MathRoot, style: ComputedStyle, id: String? = null) {

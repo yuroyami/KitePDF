@@ -623,10 +623,15 @@ Element.prototype.getClientRects = function () {
 };
 def(Element.prototype, 'clientLeft', function () { return MathRound(K.clientOrigin(idOf(this))[0]); });
 def(Element.prototype, 'clientTop', function () { return MathRound(K.clientOrigin(idOf(this))[1]); });
-def(Element.prototype, 'clientWidth', function () { return MathRound(boxOf(this)[2]); });
-def(Element.prototype, 'clientHeight', function () { return MathRound(boxOf(this)[3]); });
-def(Element.prototype, 'scrollWidth', function () { return MathRound(boxOf(this)[2]); });
-def(Element.prototype, 'scrollHeight', function () { return MathRound(boxOf(this)[3]); });
+/* The size of the padding box of [el] on [side], 0 across and 1 down, which an inline element has none of (CSSOM View, 6). */
+function clientSize(el, side) {
+  var inset = K.clientInset(idOf(el));
+  return inset ? MathMax(0, MathRound(boxOf(el)[2 + side] - inset[side])) : 0;
+}
+def(Element.prototype, 'clientWidth', function () { return clientSize(this, 0); });
+def(Element.prototype, 'clientHeight', function () { return clientSize(this, 1); });
+def(Element.prototype, 'scrollWidth', function () { return clientSize(this, 0); });
+def(Element.prototype, 'scrollHeight', function () { return clientSize(this, 1); });
 def(Element.prototype, 'scrollTop', function () { return 0; }, function () {});
 def(Element.prototype, 'scrollLeft', function () { return 0; }, function () {});
 Element.prototype.scrollIntoView = function () {};

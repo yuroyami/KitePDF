@@ -36,6 +36,18 @@ class OffsetParentTest {
         assertEquals(listOf("box 7 7", "TD true true", "over", "5 5 0"), logOf(scripted(markup, script)))
     }
 
+    /** The numbers of Chromium (#1472). */
+    @Test
+    fun the_client_size_leaves_the_borders_out(): TestResult = scriptTest {
+        val script = """
+            log(['#box', '#in', 'td'].map(function (q) { var e = $(q); return [e.clientWidth, e.clientHeight, e.scrollWidth, e.offsetWidth - e.clientWidth].join(' '); }).join(', '));
+            log($('table').clientWidth === $('table').offsetWidth);
+        """.trimIndent()
+        val markup = "<div id=\"box\" style=\"border:5px solid;border-left-width:9px;padding:3px;width:100px;height:50px\"></div><p>a <span id=\"in\" style=\"border:4px solid\"></span></p>" +
+            "<table style=\"border:6px solid;border-spacing:0\"><tr><td style=\"border:2px solid;padding:1px;width:30px;height:20px\"></td></tr></table>"
+        assertEquals(listOf("106 56 106 14, 0 0 0 8, 32 22 32 4", "true"), logOf(scripted(markup, script)))
+    }
+
     @Test
     fun a_box_that_leaves_the_flow_is_no_part_of_the_one_it_left(): TestResult = scriptTest {
         val script = """

@@ -361,6 +361,8 @@ internal data class ComputedStyle(
     val widows: Int = 2,
     /** `translate`, `rotate` and `scale`, those that are set also being the first of [transform], or empty for none of them. Not inherited. */
     val placed: List<CssTransform?> = emptyList(),
+    /** The third value of `transform-origin`: how far the origin stands before the page, in points. */
+    val transformOriginZ: Double = 0.0,
 ) {
     /** True for a float or an absolute box, which leaves the flow of its container (CSS 2.1, 9.3). */
     val outOfFlow: Boolean get() = cssFloat != CssFloat.NONE || position == CssPosition.ABSOLUTE || position == CssPosition.FIXED

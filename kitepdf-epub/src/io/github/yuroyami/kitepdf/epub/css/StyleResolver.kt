@@ -1336,7 +1336,10 @@ internal class StyleResolver(
             "translate" -> transforms(b).translate(v)?.let { b.translate = it.firstOrNull() }
             "rotate" -> transforms(b).rotate(v)?.let { b.rotate = it.firstOrNull() }
             "scale" -> transforms(b).scale(v)?.let { b.scale = it.firstOrNull() }
-            "transform-origin", "-webkit-transform-origin" -> transforms(b).origin(v, backgrounds(b))?.let { b.transformOrigin = it }
+            "transform-origin", "-webkit-transform-origin" -> transforms(b).let { read ->
+                val z = read.originDepth(v)
+                if (z != null) read.origin(v, backgrounds(b))?.let { b.transformOrigin = it; b.transformOriginZ = z }
+            }
             "background-size" -> backgrounds(b).sizes(v)?.let { b.bgSizes = it }
             "background-position" -> backgrounds(b).positions(v)?.let { p -> b.bgXs = p.map { it.first }; b.bgYs = p.map { it.second } }
             "background-position-x" -> backgrounds(b).offsets(v)?.let { b.bgXs = it }
@@ -1604,7 +1607,7 @@ internal class StyleResolver(
             "translate" -> dst.translate = src.translate
             "rotate" -> dst.rotate = src.rotate
             "scale" -> dst.scale = src.scale
-            "transform-origin" -> dst.transformOrigin = src.transformOrigin
+            "transform-origin" -> { dst.transformOrigin = src.transformOrigin; dst.transformOriginZ = src.transformOriginZ }
             "text-align" -> dst.textAlign = src.textAlign
             "caption-side" -> dst.captionBottom = src.captionBottom
             "text-align-last" -> dst.textAlignLast = src.textAlignLast
@@ -2169,6 +2172,7 @@ internal class StyleResolver(
         var rotate: CssTransform? = null // not inherited
         var scale: CssTransform? = null // not inherited
         var transformOrigin = CssOffset.HALF to CssOffset.HALF // not inherited
+        var transformOriginZ = 0.0 // not inherited
         var flex = FlexStyle() // not inherited
         var grid = GridStyle() // not inherited
         var columnCount: Int? = null // not inherited
@@ -2229,7 +2233,7 @@ internal class StyleResolver(
                 bgRepeats = layers.map { it.repeatX to it.repeatY }
             }
             translate = s.placed.getOrNull(0); rotate = s.placed.getOrNull(1); scale = s.placed.getOrNull(2)
-            transform = s.transform?.drop(s.placed.count { it != null })?.ifEmpty { null }; transformOrigin = s.transformOrigin; flex = s.flex; grid = s.grid
+            transform = s.transform?.drop(s.placed.count { it != null })?.ifEmpty { null }; transformOrigin = s.transformOrigin; transformOriginZ = s.transformOriginZ; flex = s.flex; grid = s.grid
             columnCount = s.columns.count; columnWidth = s.columns.width; columnSpanAll = s.columns.spanAll
             s.columns.rule?.let { ruleWidth = it.width; ruleStyle = it.style; ruleColor = CssColor(it.color, it.alpha) }
         }
@@ -2332,6 +2336,7 @@ internal class StyleResolver(
                 flow = principalMode,
                 keepsSpace = keepsSpace && !flattens,
                 transformsAround = around,
+                transformOriginZ = transformOriginZ,
                 borderBox = if (borderBox) BorderBoxSizes(widthPt, minWidthPt, maxWidthPt, heightPt, minHeightPt, maxHeightPt) else null,
                 colorAlpha = colorAlpha,
                 marginTopAuto = marginTopAuto,

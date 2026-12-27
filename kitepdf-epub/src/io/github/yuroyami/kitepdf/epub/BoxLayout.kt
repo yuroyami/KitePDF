@@ -4203,6 +4203,7 @@ internal class BoxLayout(
                 continue
             }
             if (run.hardBreak) { endWord(); tokens.add(Token.Break(run.clear)); continue }
+            if (run.wordBreak) { endWord(); continue }
             if (run.anchor) {
                 val cell = Cell(
                     WORD_JOINER, 0.0, run.fontSizePt, fontSpec(run.family, run.bold, run.italic), run.ink, raiseOf(run.span, run.box?.style ?: style), null,

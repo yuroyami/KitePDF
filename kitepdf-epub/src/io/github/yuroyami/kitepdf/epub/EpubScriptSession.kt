@@ -1463,8 +1463,18 @@ public class EpubScriptSession(
             def("clientOrigin") { args ->
                 val el = element(args, 0)?.takeIf(dom::isConnected) ?: return@def listOf(0.0, 0.0)
                 val style = styleOf(el)
-                if (style.display == Display.NONE || style.display == Display.INLINE) listOf(0.0, 0.0)
-                else listOf(style.borderLeft.effective / PT_PER_PX, style.borderTop.effective / PT_PER_PX)
+                if (style.display == Display.NONE || (style.display == Display.INLINE && !isReplaced(el))) listOf(0.0, 0.0)
+                else bordersOf(style).let { listOf(it[3] / PT_PER_PX, it[0] / PT_PER_PX) }
+            }
+            // What the borders take of the border box, across and down, or null for an element without a padding box. A table counts them in.
+            def("clientInset") { args ->
+                val el = element(args, 0)?.takeIf(dom::isConnected) ?: return@def null
+                val style = styleOf(el)
+                when {
+                    style.display == Display.NONE || (style.display == Display.INLINE && !isReplaced(el)) -> null
+                    style.display == Display.TABLE -> listOf(0.0, 0.0)
+                    else -> bordersOf(style).let { listOf((it[1] + it[3]) / PT_PER_PX, (it[0] + it[2]) / PT_PER_PX) }
+                }
             }
             // The declarations of a `style` attribute, given as its text (#1257).
             var block = "" to StyleBlock.parse("")

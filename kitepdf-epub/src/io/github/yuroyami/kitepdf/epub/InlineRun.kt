@@ -289,6 +289,8 @@ internal data class InlineRun(
     val clear: CssClear = CssClear.NONE,
     /** This run as it is on the first line of a block with a `::first-line`, with as many code points of text (#1188). */
     val firstLine: InlineRun? = null,
+    /** A `<wbr>`: a place to break the line, without text. */
+    val wordBreak: Boolean = false,
 ) {
     /** [color] with its alpha, one object for the run's cells to share. */
     val ink: CssColor = CssColor(color, colorAlpha)

@@ -30,6 +30,17 @@ class WordBreakTest {
 
     private fun lines(body: String): List<KiteTextLine> = text(body).blocks.single().lines
 
+    /** Chromium breaks there in text that does not wrap too (#1472). */
+    @Test
+    fun a_line_breaks_at_a_wbr() {
+        val halves = listOf("abcdefghijklmnopqrstuvwxyzabcdefghij", "klmnopqrstuvwxyzabcdefghijklmnopqrst")
+        for (style in listOf("", "white-space:nowrap")) {
+            assertEquals(halves, lines("<p style='$style'>${halves[0]}<wbr/>${halves[1]}</p>").map { it.text.trim() }, style)
+        }
+        assertEquals(listOf("one two"), lines("<p>one t<wbr/>wo</p>").map { it.text })
+        assertEquals(listOf("one two"), lines("<p>one <wbr/>two</p>").map { it.text })
+    }
+
     @Test
     fun break_all_fills_each_line_and_breaks_inside_words() {
         for (property in listOf("word-break", "-epub-word-break")) {

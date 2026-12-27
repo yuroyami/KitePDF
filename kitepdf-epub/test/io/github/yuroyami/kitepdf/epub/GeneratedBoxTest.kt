@@ -145,6 +145,26 @@ class GeneratedBoxTest {
         return if (at.isEmpty()) emptyList() else listOf(at.minOf { it % 100 }, at.minOf { it / 100 }, at.maxOf { it % 100 } + 1, at.maxOf { it / 100 } + 1)
     }
 
+    /** The places of Chromium for the same boxes in pixels (#1472). */
+    @Test
+    fun a_box_moves_in_the_space_of_the_one_around_it() {
+        fun turned(around: String, own: String) =
+            red("<div style='padding:30pt;width:40pt;height:20pt;$around'><div class='r' style='width:40pt;height:20pt;$own'></div></div>")
+        val space = "transform-style:preserve-3d;"
+        fun assertAt(place: List<Int>, around: String, own: String) {
+            val found = turned(around, own)
+            assertTrue(found.size == place.size && found.zip(place).all { (a, b) -> kotlin.math.abs(a - b) <= 1 }, "$around | $own: $found, Chromium $place")
+        }
+        assertAt(emptyList(), "", "transform:scale3d(1,1,0)")
+        assertAt(listOf(23, 30, 42, 50), "", "transform:rotateY(60deg);transform-origin:50% 50% 20pt")
+        assertAt(listOf(30, 48, 70, 57), "", "transform:rotateX(60deg);transform-origin:0 0 20pt")
+        assertAt(listOf(33, 30, 52, 50), "${space}transform:rotateY(60deg);transform-origin:0 0", "transform:translateZ(20pt)")
+        assertAt(listOf(30, 16, 70, 35), "${space}transform:rotateX(45deg)", "transform:translateZ(20pt) rotateX(-45deg)")
+        assertAt(listOf(15, 30, 35, 50), "transform:rotateY(60deg);transform-origin:0 0", "transform:translateZ(20pt)")
+        assertAt(listOf(33, 30, 52, 50), "${space}transform:rotateY(60deg);transform-origin:0 0", "transform:translateZ(20pt);backface-visibility:hidden")
+        assertAt(emptyList(), "${space}transform:rotateY(150deg)", "transform:translateZ(20pt);backface-visibility:hidden")
+    }
+
     @Test
     fun a_share_of_the_page_reaches_the_boxes_of_a_book() {
         val full = "html,body{height:100%}"

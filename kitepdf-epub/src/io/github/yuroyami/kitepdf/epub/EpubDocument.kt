@@ -38,7 +38,10 @@ import io.github.yuroyami.kitepdf.epub.css.innerRadii
 import io.github.yuroyami.kitepdf.epub.css.Edge
 import io.github.yuroyami.kitepdf.epub.css.WritingMode
 import io.github.yuroyami.kitepdf.epub.css.roundedRect
+import io.github.yuroyami.kitepdf.epub.css.matrixInside
+import io.github.yuroyami.kitepdf.epub.css.spaceMatrix
 import io.github.yuroyami.kitepdf.epub.css.transformMatrix
+import io.github.yuroyami.kitepdf.epub.script.CssMatrixParser
 import io.github.yuroyami.kitepdf.core.KiteBookmark
 import io.github.yuroyami.kitepdf.core.KiteDocument
 import io.github.yuroyami.kitepdf.core.KiteLocation
@@ -3031,7 +3034,7 @@ public class EpubPage internal constructor(
             }
             // Inline images: bottom on the baseline, next to the text runs.
             for (im in line.images) {
-                if (im.visible) paintLineImage(page, im, canvas, ctm, margin + im.x, base + im.rise, cancellation)
+                if (im.visible) paintLineImage(page, line.paintRank, im, canvas, ctm, margin + im.x, base + im.rise, cancellation)
             }
             // Formulas: their baselines on the line's (#32).
             for (m in line.maths) if (m.visible) paintMath(canvas, ctm, m, margin + m.x, base)
@@ -3154,7 +3157,7 @@ public class EpubPage internal constructor(
             // Replaced content stays upright. Its physical width occupies the
             // line-over side of the baseline, while its height advances the inline pen.
             for (im in line.images) {
-                if (im.visible) paintLineImage(page, im, canvas, ctm, axisX(im.rise), displayHeight - margin - im.x - im.height, cancellation)
+                if (im.visible) paintLineImage(page, line.paintRank, im, canvas, ctm, axisX(im.rise), displayHeight - margin - im.x - im.height, cancellation)
             }
         }
 
@@ -3365,9 +3368,9 @@ public class EpubPage internal constructor(
 
     /** Paints a picture of a line with its lower left corner at ([left], [bottom]), as a group when its opacity is below 1 (CSS Color 4, 3.2; #1414). */
     private fun paintLineImage(
-        page: PageRender, im: PlacedImage, canvas: KiteCanvas, outer: KiteMatrix, left: Double, bottom: Double, cancellation: KiteCancellation?,
+        page: PageRender, rank: Int, im: PlacedImage, canvas: KiteCanvas, outer: KiteMatrix, left: Double, bottom: Double, cancellation: KiteCancellation?,
     ) {
-        val ctm = lineTransform(page, im, left, displayHeight - bottom - im.height)?.let { outer.concat(yUpMatrix(it)) } ?: outer
+        val ctm = lineTransform(page, rank, im, left, displayHeight - bottom - im.height)?.let { outer.concat(yUpMatrix(it)) } ?: outer
         val group = im.opacity < 1.0
         if (group) {
             canvas.beginTransparencyGroup(
@@ -3454,17 +3457,55 @@ public class EpubPage internal constructor(
         val w = rect.right - rect.left
         val h = rect.top - rect.bottom
         val (ox, oy) = box.style.transformOrigin
-        return transformMatrix(functions, w, h, rect.left + ox.resolve(w), displayHeight - rect.top + oy.resolve(h), box.style.hidesBack, box.style.transformsAround)
+        val x = rect.left + ox.resolve(w)
+        val y = displayHeight - rect.top + oy.resolve(h)
+        return keptInSpace(page, box.style, box, box.decoRank, w, h, x, y)
+            ?: transformMatrix(functions, w, h, x, y, box.style.hidesBack, box.style.transformsAround, box.style.transformOriginZ)
+    }
+
+    /**
+     * The `transform` of [style], a box or a picture at [rank] with its origin at ([x], [y]), in the space of the boxes
+     * around it that keep it there with `transform-style: preserve-3d` (CSS Transforms 2, 5). Null when there are none, or
+     * when everything stays in the page.
+     */
+    private fun keptInSpace(page: PageRender, style: ComputedStyle, self: LayoutBox?, rank: Int, w: Double, h: Double, x: Double, y: Double): KiteMatrix? {
+        if (style.transformsAround.isEmpty() || (style.transformsAround + style.transform.orEmpty()).all { it.isFlat }) return null
+        val holders = page.effectBoxes
+            .filter { it !== self && it.style.transform != null && rank >= it.decoRank && rank <= it.lastRank }
+            .sortedBy { it.decoRank }
+        // The boxes that keep it in their space, outermost first.
+        var from = holders.size
+        var inner = style
+        while (from > 0 && inner.transformsAround.isNotEmpty()) inner = holders[--from].style
+        if (from == holders.size) return null
+        // About the origin of the box itself, where a perspective is exact.
+        var around = CssMatrixParser.IDENTITY
+        var shown = KiteMatrix.IDENTITY
+        for (box in holders.subList(from, holders.size)) {
+            val rect = placeOf(page, box).rect
+            val bw = rect.right - rect.left
+            val bh = rect.top - rect.bottom
+            val (ox, oy) = box.style.transformOrigin
+            val space = spaceMatrix(box.style.transform.orEmpty(), bw, bh, rect.left + ox.resolve(bw) - x, displayHeight - rect.top + oy.resolve(bh) - y, box.style.transformOriginZ)
+            around = CssMatrixParser.multiply(around, space)
+            shown = shown.concat(displayTransform(page, box) ?: KiteMatrix.IDENTITY)
+        }
+        shown = KiteMatrix.translation(-x, -y).concat(shown).concat(KiteMatrix.translation(x, y))
+        val own = spaceMatrix(style.transform.orEmpty(), w, h, 0.0, 0.0, style.transformOriginZ)
+        return matrixInside(around, shown, own, style.hidesBack)?.let { KiteMatrix.translation(x, y).concat(it).concat(KiteMatrix.translation(-x, -y)) }
     }
 
     /** The `transform` of a picture of a line with its content box at ([left], [top]), in display space, about the origin in its border box, or null without one. */
-    private fun lineTransform(page: PageRender, im: PlacedImage, left: Double, top: Double): KiteMatrix? {
+    private fun lineTransform(page: PageRender, rank: Int, im: PlacedImage, left: Double, top: Double): KiteMatrix? {
         val style = im.moved ?: return null
         val inset = imageInset(style).let { PageSides.of(modeOf(page), it.blockStart, it.blockEnd, it.inlineStart, it.inlineEnd) }
         val w = im.width + inset.left + inset.right
         val h = im.height + inset.top + inset.bottom
         val (ox, oy) = style.transformOrigin
-        return transformMatrix(style.transform.orEmpty(), w, h, left - inset.left + ox.resolve(w), top - inset.top + oy.resolve(h), style.hidesBack, style.transformsAround)
+        val x = left - inset.left + ox.resolve(w)
+        val y = top - inset.top + oy.resolve(h)
+        return keptInSpace(page, style, null, rank, w, h, x, y)
+            ?: transformMatrix(style.transform.orEmpty(), w, h, x, y, style.hidesBack, style.transformsAround, style.transformOriginZ)
     }
 
     /** [m], a matrix of the display space with y down, as the same motion of the page space with y up. */
@@ -3492,7 +3533,7 @@ public class EpubPage internal constructor(
         val around = displayTransformAt(page, line.paintRank)
         val own = image?.takeIf { it.moved != null }?.let { im ->
             val rect = inlineImageRect(page, line, im)
-            lineTransform(page, im, rect.left, rect.bottom)
+            lineTransform(page, line.paintRank, im, rect.left, rect.bottom)
         } ?: return around
         return around?.concat(own) ?: own
     }

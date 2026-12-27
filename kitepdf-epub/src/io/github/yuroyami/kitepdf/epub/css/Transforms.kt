@@ -76,6 +76,23 @@ private fun flatten(m: DoubleArray): KiteMatrix {
     return KiteMatrix((m[0] - x * m[3]) / w, (m[1] - y * m[3]) / w, (m[4] - x * m[7]) / w, (m[5] - y * m[7]) / w, x, y)
 }
 
+/** [functions] as a matrix of space for a box of [w] by [h], about ([ox], [oy], [oz]). */
+internal fun spaceMatrix(functions: List<CssTransform>, w: Double, h: Double, ox: Double, oy: Double, oz: Double): DoubleArray {
+    fun moved(sign: Double) = CssMatrixParser.IDENTITY.copyOf().also { it[12] = sign * ox; it[13] = sign * oy; it[14] = sign * oz }
+    return CssMatrixParser.multiply(CssMatrixParser.multiply(moved(1.0), matrixInSpace(functions, w, h)), moved(-1.0))
+}
+
+/**
+ * How a box that [own] moves in space shows inside the boxes [around] it, which keep it in their space and which the
+ * page shows moved by [shown] (CSS Transforms 2, 5). The canvas is in the plane of those boxes already, so this
+ * is the rest of the way. A box that turns its back to the reader shows nothing with [hidesBack]. Null when the boxes
+ * around stand on their edge and show nothing.
+ */
+internal fun matrixInside(around: DoubleArray, shown: KiteMatrix, own: DoubleArray, hidesBack: Boolean): KiteMatrix? {
+    val space = CssMatrixParser.multiply(around, own)
+    return if (determinant(own) == 0.0 || hidesBack && showsBack(space)) NOWHERE else shown.invert()?.concat(flatten(space))
+}
+
 /** Shows nothing. */
 private val NOWHERE = KiteMatrix(0.0, 0.0, 0.0, 0.0, 0.0, 0.0)
 
@@ -83,31 +100,33 @@ private val NOWHERE = KiteMatrix(0.0, 0.0, 0.0, 0.0, 0.0, 0.0)
  * The matrix of [functions] with its origin at ([ox], [oy]), in the space of the box, y down: the
  * point p goes to origin + f1(f2(... (p - origin))), since the functions apply right to left. A box that turns its
  * back to the reader shows nothing with [hidesBack], `backface-visibility: hidden` (CSS Transforms 2, 10). It turns
- * with the boxes [around] it that keep it in their space.
+ * with the boxes [around] it that keep it in their space. [oz] is how far the origin stands before the page.
  */
-internal fun transformMatrix(functions: List<CssTransform>, w: Double, h: Double, ox: Double, oy: Double, hidesBack: Boolean = false, around: List<CssTransform> = emptyList()): KiteMatrix {
+internal fun transformMatrix(functions: List<CssTransform>, w: Double, h: Double, ox: Double, oy: Double, hidesBack: Boolean = false, around: List<CssTransform> = emptyList(), oz: Double = 0.0): KiteMatrix {
     var m = KiteMatrix.IDENTITY
     if (hidesBack && around.isNotEmpty() && showsBack(matrixInSpace(around + functions, w, h))) m = NOWHERE
     else if (functions.all { it.isFlat }) for (f in functions) m = m.concat(f.matrix(w, h))
     // The functions of space work together: one can turn back what another turned out of the page.
     else {
-        val space = matrixInSpace(functions, w, h)
-        m = if (hidesBack && around.isEmpty() && showsBack(space)) NOWHERE else flatten(space)
+        val space = spaceMatrix(functions, w, h, 0.0, 0.0, oz)
+        // A box without depth or on its edge shows nothing (CSS Transforms 1, 3).
+        m = if (determinant(space) == 0.0 || hidesBack && around.isEmpty() && showsBack(space)) NOWHERE else flatten(space)
     }
     return KiteMatrix.translation(ox, oy).concat(m).concat(KiteMatrix.translation(-ox, -oy))
 }
 
 /** Whether the front of a box that [m] moves faces away: the depth of its normal has turned round. */
-private fun showsBack(m: DoubleArray): Boolean {
-    fun minor(skipCol: Int, skipRow: Int): Double {
-        val c = (0..3).filter { it != skipCol }
-        val r = (0..3).filter { it != skipRow }
-        fun at(i: Int, j: Int) = m[c[i] * 4 + r[j]]
-        return at(0, 0) * (at(1, 1) * at(2, 2) - at(1, 2) * at(2, 1)) - at(1, 0) * (at(0, 1) * at(2, 2) - at(0, 2) * at(2, 1)) +
-            at(2, 0) * (at(0, 1) * at(1, 2) - at(0, 2) * at(1, 1))
-    }
-    val determinant = (0..3).sumOf { col -> (if (col % 2 == 0) 1 else -1) * m[col * 4] * minor(col, 0) }
-    return minor(2, 2) * determinant < 0.0
+private fun showsBack(m: DoubleArray): Boolean = minor(m, 2, 2) * determinant(m) < 0.0
+
+private fun determinant(m: DoubleArray): Double = (0..3).sumOf { col -> (if (col % 2 == 0) 1 else -1) * m[col * 4] * minor(m, col, 0) }
+
+/** The determinant of [m] without one column and one row. */
+private fun minor(m: DoubleArray, skipCol: Int, skipRow: Int): Double {
+    val c = (0..3).filter { it != skipCol }
+    val r = (0..3).filter { it != skipRow }
+    fun at(i: Int, j: Int) = m[c[i] * 4 + r[j]]
+    return at(0, 0) * (at(1, 1) * at(2, 2) - at(1, 2) * at(2, 1)) - at(1, 0) * (at(0, 1) * at(2, 2) - at(0, 2) * at(2, 1)) +
+        at(2, 0) * (at(0, 1) * at(1, 2) - at(0, 2) * at(1, 1))
 }
 
 /** Reads `transform` and `transform-origin`. Lengths go through [length], which knows the element's font, with what a percentage counts from. */
@@ -249,6 +268,12 @@ internal class TransformParser(private val length: (String, Double) -> Double?) 
     /** `transform-origin` with one or two values, keywords or offsets, as x then y. */
     fun origin(value: String, background: BackgroundParser): Pair<CssOffset, CssOffset>? =
         background.position(CssParser.splitTopLevel(value.trim().replace(SPACES, " "), ' ').filter { it.isNotEmpty() }.take(2), ::offset)
+
+    /** The third value of `transform-origin`, how far the origin stands before the page, or null when it does not read. */
+    fun originDepth(value: String): Double? {
+        val words = CssParser.splitTopLevel(value.trim().replace(SPACES, " "), ' ').filter { it.isNotEmpty() }
+        return if (words.size < 3) 0.0 else words[2].takeIf { words.size == 3 && '%' !in it }?.let { length(it, 0.0) }
+    }
 
     private companion object {
         val SPACES = Regex("\\s+")
