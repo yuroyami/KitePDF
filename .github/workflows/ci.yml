@@ -30,6 +30,10 @@ on:
 # A pull request keeps only its newest push. Every push to main runs to the end, because work
 # happens on main and each commit needs a result of its own (#754). A group per commit, not
 # cancel-in-progress false alone: a group keeps one pending run and cancels the one before it.
+#
+# The jobs on a Mac are the exception. An account gets five Macs for all its repositories, and a few
+# pushes in a row filled the queue for hours. So each of those jobs has a group for the branch: the one
+# that started runs to its end, only the newest push waits behind it, and GitHub cancels the jobs between.
 concurrency:
   group: ci-${{ github.event_name == 'pull_request' && github.ref || github.sha }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
@@ -408,6 +412,9 @@ jobs:
 
   apple:
     runs-on: macos-latest
+    concurrency:
+      group: mac-apple-${{ github.ref }}
+      cancel-in-progress: false
     permissions:
       contents: read
       actions: read
@@ -739,9 +746,14 @@ jobs:
 
   other-apple:
     runs-on: macos-latest
-    # Each platform takes 15 to 40 minutes, so the seven platforms run as four parallel jobs.
+    # Each platform takes 15 to 40 minutes, so the seven platforms run as four jobs. Two at a time leave
+    # a Mac for other repositories.
+    concurrency:
+      group: mac-${{ matrix.platforms }}-${{ github.ref }}
+      cancel-in-progress: false
     strategy:
       fail-fast: false
+      max-parallel: 2
       matrix:
         platforms:
           - iosArm64 iosX64
@@ -776,6 +788,9 @@ jobs:
 
   api:
     runs-on: macos-latest
+    concurrency:
+      group: mac-api-${{ github.ref }}
+      cancel-in-progress: false
     # The libraries of every target, then a publish of every module for the two consumers.
     timeout-minutes: 180
     steps:
