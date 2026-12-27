@@ -301,6 +301,8 @@ internal object CssParser {
                 emit("border-top-$which", top); emit("border-right-$which", right)
                 emit("border-bottom-$which", bottom); emit("border-left-$which", left)
             }
+            "place-items", "place-self", "place-content" ->
+                CssShorthands.places(prop, value)?.let { parts -> CssShorthands.PLACES.getValue(prop).forEachIndexed { i, name -> emit(name, parts[i]) } }
             "list-style" -> expandListStyle(value, ::emit)
             "text-decoration" -> expandTextDecoration(value, ::emit)
             "font" -> expandFont(value, ::emit)
@@ -549,6 +551,7 @@ internal object CssParser {
         for (side in SIDES) put("border-$side", parts.map { "border-$side-$it" })
         for (part in parts) put("border-$part", SIDES.map { "border-$it-$part" })
         put("inset", SIDES)
+        putAll(CssShorthands.PLACES)
         for (axis in listOf("block", "inline")) {
             val ends = listOf("$axis-start", "$axis-end")
             for (name in listOf("margin", "padding", "inset")) put("$name-$axis", ends.map { "$name-$it" })

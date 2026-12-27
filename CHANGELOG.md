@@ -175,6 +175,9 @@ of single platforms, such as `kitepdf-iosarm64`, are gone. The `-jvm` and `-andr
   so `::before{height:100%}` made a line as high as the page.
 - A table, its rows and its cells take their `height`, and a cell with a height aligns its content by `vertical-align`, so a cover that a table centres stands in the middle of its page. The table was as high as its text.
 - A flex or grid box with a `min-height` shares it out among its items, `margin: auto` centres an item downwards too, and an item that is a flex or grid box itself places its own items in the height that it stretches to.
+- `place-items`, `place-content` and `place-self` work, so a title page that `place-items: center` centres stands in the middle of its page.
+- An absolute box in a cell or in a flex or grid item follows the height that these get from their row, wherever it is in the text.
+- A stretched flex or grid item keeps to its `max-height`, `align-content` moves the one line of a box that wraps, and the lines of `wrap-reverse` start at the bottom.
 - A page break that a book asks for on a block without text, such as an empty `<div>` or an `<hr>`, breaks the page.
 - The clearfixes of web pages, `::after{content:"."; height:0}` and `::after{content:" "; display:table}`, add no line.
 - A box in a `transform-style: preserve-3d` parent hides its back as it turns with the parent, so a turned card shows its other face.

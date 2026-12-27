@@ -4,6 +4,7 @@ import io.github.yuroyami.kitecanvas.vector.KiteMatrix
 import io.github.yuroyami.kitepdf.core.render.KiteRasterCanvas
 import io.github.yuroyami.kitepdf.core.render.RgbColor
 import io.github.yuroyami.kitepdf.epub.css.CssParser
+import io.github.yuroyami.kitepdf.epub.css.CssPosition
 import io.github.yuroyami.kitepdf.epub.css.Origin
 import io.github.yuroyami.kitepdf.epub.css.StyleResolver
 import kotlin.test.Test
@@ -265,6 +266,76 @@ class GeneratedBoxTest {
             assertEquals(middle, red("<div style='height:100pt;display:$display'><p class='r' style='width:20pt;margin:auto'>&#160;</p></div>"), display)
         }
         assertEquals(listOf(80, 100), red("<div style='height:100pt;display:flex;flex-direction:column'><p>a</p><p class='r' style='margin-top:auto'>&#160;</p></div>").let { listOf(it[1], it[3]) })
+    }
+
+    /** The height that the content of a box makes it grow to is not the one that a share counts from. */
+    @Test
+    fun a_share_keeps_to_the_height_that_the_style_gives() {
+        val share = "<div style='height:100%'></div><p>cap</p>"
+        val column = layout("<div style='display:flex;flex-direction:column;height:140pt'><div style='height:60pt'>$share</div><p>two</p></div>").child(0)
+        assertEquals(60.0, column.child(0).child(0).borderBoxHeight, 0.01)
+        assertEquals(80.0, column.child(1).y, 0.01)
+        val flexed = layout("<div style='display:flex;flex-direction:column;height:140pt'><div style='height:60pt;flex-grow:1'>$share</div><p>two</p></div>").child(0)
+        assertEquals(120.0, flexed.child(0).child(0).borderBoxHeight, 0.01)
+        // Of a column with only a minimum height, there is none.
+        val open = layout("<div style='display:flex;flex-direction:column;min-height:140pt'><div style='flex:1'>$share</div><p>two</p></div>").child(0)
+        assertEquals(0.0, open.child(0).child(0).borderBoxHeight, 0.01)
+        assertEquals(120.0, open.child(0).borderBoxHeight, 0.01)
+    }
+
+    @Test
+    fun a_row_takes_its_own_height_before_a_cell_over_two_rows_does() {
+        val table = layout("<table cellspacing='0' cellpadding='0'><tr height='50'><td rowspan='2'><div style='height:80pt'></div></td><td>x</td></tr><tr><td>y</td></tr></table>").child(0) as TableBox
+        assertEquals(80.0, table.borderBoxHeight, 0.01)
+    }
+
+    /** The boxes at the bottom of a cell and of an item follow the height that these get, wherever they are in the text. */
+    @Test
+    fun an_absolute_box_follows_the_height_of_its_cell_or_item() {
+        fun mark(root: LayoutBox): LayoutBox? {
+            if (root !is TextBlockBox && root.style.position == CssPosition.ABSOLUTE) return root
+            return when (root) {
+                is BlockBox -> root.children.firstNotNullOfOrNull(::mark)
+                is TableBox -> root.rows.flatMap { it.cells }.firstNotNullOfOrNull(::mark)
+                is TextBlockBox -> root.lines.flatMap { it.asides }.firstNotNullOfOrNull { mark(it.box) }
+                else -> null
+            }
+        }
+        val tall = "<div style='height:100pt'></div>"
+        for (insets in listOf("bottom:0", "top:0", "top:0;bottom:0")) {
+            val x = "<p>ab</p><div><div style='position:absolute;right:0;height:HEIGHT;$insets'></div></div>".replace("height:HEIGHT;", if (";" in insets) "" else "height:20pt;")
+            val item = layout("<div style='display:flex'><div style='position:relative;width:50pt'>$x</div>$tall</div>")
+            val cell = layout("<table cellspacing='0' cellpadding='0'><tr><td style='position:relative;vertical-align:middle'>$x</td><td>$tall</td></tr></table>")
+            for (root in listOf(item, cell)) {
+                val box = mark(root)!!
+                assertEquals(if (insets == "bottom:0") 80.0 else 0.0, box.y, 0.01, insets)
+                assertEquals(if (";" in insets) 100.0 else 20.0, box.borderBoxHeight, 0.01, insets)
+            }
+        }
+    }
+
+    @Test
+    fun the_place_shorthands_centre_a_title_page() {
+        for (css in listOf("display:grid;place-items:center", "display:grid;place-items:safe center unsafe center", "display:flex;place-content:center;align-items:center")) {
+            val title = layout("<div style='height:120pt;$css'><div style='width:100pt;height:20pt'></div></div>").child(0).child(0)
+            assertEquals(100.0 to 50.0, title.x to title.y, css)
+        }
+        val own = layout("<div style='height:120pt;display:grid'><div style='width:100pt;height:20pt;place-self:end center'></div></div>").child(0).child(0)
+        assertEquals(100.0 to 100.0, own.x to own.y)
+        val wrong = layout("<div style='height:120pt;display:grid;place-items:center middle'><div style='width:100pt;height:20pt'></div></div>").child(0).child(0)
+        assertEquals(0.0 to 0.0, wrong.x to wrong.y)
+    }
+
+    @Test
+    fun lines_of_items_keep_to_their_limits_and_sides() {
+        val capped = layout("<div style='display:flex;height:120pt'><div style='max-height:50pt'>a</div></div>").child(0).child(0)
+        assertEquals(50.0, capped.borderBoxHeight, 0.01)
+        fun y(css: String) = layout("<div style='display:flex;height:120pt;$css'><div style='height:20pt;width:200pt'></div><div style='height:20pt;width:200pt'></div></div>").child(0).child(0).y
+        assertEquals(40.0, y("flex-wrap:wrap;align-content:center"), 0.01)
+        assertEquals(100.0, y("flex-wrap:wrap-reverse;align-content:flex-start"), 0.01)
+        assertEquals(20.0, y("flex-wrap:wrap-reverse;align-content:flex-end"), 0.01)
+        val one = layout("<div style='display:flex;height:120pt;flex-wrap:wrap;align-content:center'><div style='height:20pt;width:20pt'></div></div>").child(0).child(0)
+        assertEquals(50.0, one.y, 0.01)
     }
 
     @Test

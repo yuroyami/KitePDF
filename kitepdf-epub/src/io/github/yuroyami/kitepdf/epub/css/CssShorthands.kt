@@ -57,6 +57,38 @@ internal object CssShorthands {
         join = { if (it[0] == it[1]) it[0] else "${it[0]} ${it[1]}" },
     )
 
+    private val ALIGN_WORDS = setOf(
+        "normal", "stretch", "center", "start", "end", "flex-start", "flex-end", "self-start", "self-end", "baseline",
+    )
+    private val SPACE_WORDS = setOf("normal", "stretch", "center", "start", "end", "flex-start", "flex-end", "baseline", "space-between", "space-around", "space-evenly")
+
+    /** The longhands of `place-items`, `place-self` and `place-content` (CSS Box Alignment 3, 5.4, 6.3 and 6.6). */
+    val PLACES: Map<String, List<String>> = listOf("items", "self", "content").associate { "place-$it" to listOf("align-$it", "justify-$it") }
+
+    /** The value along the block axis and the one along the inline axis that [v] gives the shorthand [name], or null when it is not valid. */
+    fun places(name: String, v: String): List<String>? {
+        val content = name == "place-content"
+        val known = (if (content) SPACE_WORDS else ALIGN_WORDS) + if (name == "place-self") setOf("auto") else emptySet()
+        val parts = ArrayList<String>()
+        var before = ""
+        for (word in CssGrammar.words(v).map { it.lowercase() }) {
+            if (before.isEmpty() && word in setOf("first", "last", "safe", "unsafe")) { before = word; continue }
+            // `left`, `right` and `legacy` are of the inline axis alone.
+            val inline = parts.size == 1 && (word == "left" || word == "right" || word == "legacy" && name == "place-items")
+            if (word !in known && !inline) return null
+            if (before.isNotEmpty() && (before == "first" || before == "last") != (word == "baseline")) return null
+            parts += "$before $word".trim()
+            before = ""
+        }
+        if (before.isNotEmpty() || parts.size !in 1..2) return null
+        // The lines of a baseline have no such place along the inline axis.
+        return if (parts.size == 2) parts else listOf(parts[0], if (content && parts[0].endsWith("baseline")) "start" else parts[0])
+    }
+
+    private fun place(name: String) = Shorthand(
+        name, PLACES.getValue(name), split = { places(name, it) }, join = { if (it[0] == it[1]) it[0] else "${it[0]} ${it[1]}" },
+    )
+
     /** Gives each word of [v] to the first of [longhands] that takes it and has none yet; a longhand with no word takes its [initial] value. */
     private fun anyOrder(v: String, longhands: List<String>, initial: List<String>): List<String>? {
         val out = arrayOfNulls<String>(longhands.size)
@@ -268,6 +300,7 @@ internal object CssShorthands {
             sides("margin", SIDES.map { "margin-$it" }), sides("padding", SIDES.map { "padding-$it" }), sides("inset", SIDES, written = false),
             BORDER, BACKGROUND, FONT, FLEX, RADIUS, LIST_STYLE, TEXT_DECORATION, line("outline"),
             pair("overflow", "overflow-x", "overflow-y"), pair("gap", "row-gap", "column-gap"),
+            place("place-items"), place("place-self"), place("place-content"),
             set("flex-flow", listOf("flex-direction", "flex-wrap"), listOf("row", "nowrap")),
         ) + PARTS.map { part -> sides("border-$part", SIDES.map { "border-$it-$part" }) } + SIDES.map { line("border-$it") }
         ).associateBy { it.name }
