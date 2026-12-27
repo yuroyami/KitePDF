@@ -43,9 +43,11 @@ internal class KindleStyles(private val book: EpubBook) {
                 // What the `img` in its place does already, such as a transform, must not happen inside it again.
                 drawing["style"]?.let { own -> drawing["style"] = styleOf(own) { it in INSIDE || it == "overflow" || it.startsWith("--") } }
                 val host = resolver.liveSvgHost(twin)
+                // The size of its own text, which an `em` or a percentage of the drawing counts from the text around it.
+                val size = (others.getOrNull(1)?.let(resolver::liveSvgHost) ?: host).font.size
                 for ((part, other) in parts.zip(others)) {
-                    val font = if (part === drawing && host.font.size != ROOT_FONT / POINTS) "font-size: ${host.font.size}px" else null
-                    val given = listOfNotNull(font, host.style?.invoke(other), part["style"]?.trim()?.trimEnd(';')?.takeIf { it.isNotEmpty() })
+                    val font = if (part === drawing) "font-size: ${size}px" else null
+                    val given = listOfNotNull(host.style?.invoke(other), part["style"]?.trim()?.trimEnd(';')?.takeIf { it.isNotEmpty() }, font)
                     if (given.isNotEmpty()) part["style"] = given.joinToString("; ")
                 }
             }

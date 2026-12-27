@@ -370,6 +370,8 @@ internal class StyleResolver(
             attr("height")?.let(::svgDimension)?.let { offer("height", it, w) }
             attr("opacity")?.let { offer("opacity", it, w) }
             attr("transform")?.let(::svgTransform)?.let { offer("transform", it, w) }
+            attr("transform-origin")?.let { v -> offer("transform-origin", v.split(' ', ',').filter(String::isNotEmpty).joinToString(" ") { if (it.toDoubleOrNull() == null) it else "${it}px" }, w) }
+            attr("display")?.let { offer("display", it, w) }
             attr("font-size")?.let { offer("font-size", if (it.toDoubleOrNull() == null) it else "${it}px", w) }
         }
         when (el.tag) {
@@ -477,18 +479,41 @@ internal class StyleResolver(
         return if (n.isFinite() && n > 0.0) "${n}px" else null
     }
 
-    /** A `transform` attribute as CSS writes it: units for the numbers, a comma between them, and a rotation about a point in three parts (CSS Transforms 1, 8). */
+    /**
+     * A `transform` attribute as CSS writes it: units for the numbers, a comma between them, and a rotation about a
+     * point in three parts. Null for one in error, which does nothing (CSS Transforms 1, 8).
+     */
     private fun svgTransform(v: String): String? {
         val out = StringBuilder()
-        for (m in SVG_FUNCTION.findAll(v)) {
-            val n = m.groupValues[2].split(' ', ',', '\t', '\n', '\r').filter { it.isNotEmpty() }
-            if (n.isEmpty() || n.any { it.toDoubleOrNull() == null }) return null
-            when (val name = m.groupValues[1]) {
+        var i = 0
+        /** Goes past white space and one comma, and says whether there was a comma. */
+        fun gap(): Boolean {
+            var comma = false
+            while (i < v.length && (v[i].isWhitespace() || v[i] == ',' && !comma)) if (v[i++] == ',') comma = true
+            return comma
+        }
+        if (gap()) return null
+        while (i < v.length) {
+            val name = v.substring(i, v.indexOf('(', i).takeIf { it in i..i + LONGEST_FUNCTION } ?: return null)
+            i += name.length + 1
+            if (gap()) return null
+            val n = ArrayList<String>()
+            var comma = false
+            while (i < v.length && v[i] != ')') {
+                val number = SVG_NUMBER.matchAt(v, i) ?: return null
+                n += number.value
+                i = number.range.last + 1
+                comma = gap()
+            }
+            if (i == v.length || comma || n.size !in (SVG_FUNCTIONS[name.trim()] ?: return null)) return null
+            i++
+            if (gap() && i == v.length) return null
+            when (name.trim()) {
                 "translate" -> out.append("translate(${n.joinToString(",") { "${it}px" }}) ")
                 "rotate" -> if (n.size == 3) out.append("translate(${n[1]}px,${n[2]}px) rotate(${n[0]}deg) translate(${-n[1].toDouble()}px,${-n[2].toDouble()}px) ")
                     else out.append("rotate(${n[0]}deg) ")
-                "skewX", "skewY" -> out.append("$name(${n[0]}deg) ")
-                else -> out.append("$name(${n.joinToString(",")}) ")
+                "skewX", "skewY" -> out.append("${name.trim()}(${n[0]}deg) ")
+                else -> out.append("${name.trim()}(${n.joinToString(",")}) ")
             }
         }
         return out.trim().toString().ifEmpty { null }
@@ -659,7 +684,7 @@ internal class StyleResolver(
      */
     private fun inheritedBySvg(el: KiteXmlNode.Element?, known: HashMap<KiteXmlNode.Element, PassedOn>): PassedOn {
         val chain = generateSequence(el) { it.parent }.takeWhile { it !in known }.toList()
-        var out = chain.lastOrNull()?.parent.let { if (chain.isEmpty()) el else it }?.let(known::get) ?: PassedOn(emptyMap(), emptyMap(), rootFontSizePt, rootFontSizePt)
+        var out = chain.lastOrNull()?.parent.let { if (chain.isEmpty()) el else it }?.let(known::get) ?: PassedOn(PAGE_FONT, emptyMap(), rootFontSizePt, rootFontSizePt)
         for (e in chain.asReversed()) {
             val winners = svgWinners(e, root = false, inline = true)
             val declared = winners.filterKeys(CustomProperties::isCustom).map { (name, d) -> name to d.value }
@@ -2361,9 +2386,19 @@ internal class StyleResolver(
         /** What `marker` sets (SVG 2, 13.7.1). */
         val MARKER_LONGHANDS = listOf("marker-start", "marker-mid", "marker-end")
 
+        /** The font of a page that names none, which its SVGs share. */
+        private val PAGE_FONT = mapOf("font-family" to "serif")
+
         /** What an SVG inherits of the font besides its size. */
         val FONT_FACE = setOf("font-family", "font-weight", "font-style")
-        private val SVG_FUNCTION = Regex("(translate|scale|rotate|skewX|skewY|matrix)\\s*\\(([^)]*)\\)")
+
+        /** The functions of a `transform` attribute, each with how many numbers it can have. */
+        private val SVG_FUNCTIONS = mapOf(
+            "translate" to setOf(1, 2), "scale" to setOf(1, 2), "rotate" to setOf(1, 3), "skewX" to setOf(1), "skewY" to setOf(1), "matrix" to setOf(6),
+        )
+        /** The name and some white space before its parenthesis. */
+        private const val LONGEST_FUNCTION = 64
+        private val SVG_NUMBER = Regex("[+-]?(\\d+\\.?\\d*|\\.\\d+)([eE][+-]?\\d+)?")
 
         const val VISIBLE = "visible"
         val OVERFLOWS = setOf(VISIBLE, "hidden", "clip", "scroll", "auto", "overlay", "inherit", "initial", "unset")

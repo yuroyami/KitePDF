@@ -1095,12 +1095,13 @@ internal fun resolveSwitches(el: KiteXmlNode.Element) {
             i++
             continue
         }
-        if (child.tag != "switch") {
+        val branches = child.children.filterIsInstance<KiteXmlNode.Element>()
+        // The `switch` of SVG has neither a `case` nor a `default`, and the SVG picks its child.
+        if (child.tag != "switch" || branches.none { it.tag == "case" || it.tag == "default" }) {
             resolveSwitches(child)
             i++
             continue
         }
-        val branches = child.children.filterIsInstance<KiteXmlNode.Element>()
         val chosen = branches.firstOrNull { it.tag == "case" && requiredNamespace(it)?.trim() in SWITCH_NAMESPACES }
             ?: branches.firstOrNull { it.tag == "default" }
         val replacement = chosen?.children.orEmpty()

@@ -221,6 +221,15 @@ class KindleBookTest {
         assertFalse("translate" in book.texts("svg").single())
     }
 
+    /** The file of the drawing has no text around it, so it names the size that its own lengths and text count from. */
+    @Test
+    fun a_drawing_names_the_size_of_its_text() {
+        val book = kindle(WriteFixtures.builder().stylesheet("a.css", "p { font-size: 2em } svg { font-size: .5em }").chapter("One",
+            "<p><svg xmlns=\"http://www.w3.org/2000/svg\" width=\"90\" height=\"90\"><text y=\"20\">A</text></svg></p>").build())
+        val style = Regex("<svg[^>]*style=\"([^\"]*)").find(book.texts("svg").single())!!.groupValues[1]
+        assertEquals("font-size: 16.0px", style.split(';').last().trim(), style)
+    }
+
     /** Each of many drawings may name one big symbol, and the file does not grow with their product. */
     @Test
     fun many_drawings_that_share_a_big_symbol_stay_small() {

@@ -142,6 +142,9 @@ of single platforms, such as `kitepdf-iosarm64`, are gone. The `-jvm` and `-andr
 - A new EPUB keeps an ISBN given in `identifiers`. The identifier of the book took its place (#1442).
 - A Kindle book keeps a style sheet that another one imports (#1442).
 - A table of a book counts its border and padding in its `width`, `max-width` and `min-width`, as browsers do (#1462).
+- The `clip-path`, `mask` and `filter` of an outermost SVG count in the pixels of its box, not in the units of its `viewBox`.
+- A `transform` applies in vertical writing, and one with `calc()` reads.
+- An SVG `<switch>` in a chapter draws its child. It drew nothing.
 - An inline SVG of a book moves once by its `transform`, also in a line of text, takes `clip-path`, `mask` and `filter`
   from a style sheet, and draws its text in the font around it (#1463).
 - An encrypted PDF without an `/ID` opens after a save. Each save made one, and the key no longer fitted.

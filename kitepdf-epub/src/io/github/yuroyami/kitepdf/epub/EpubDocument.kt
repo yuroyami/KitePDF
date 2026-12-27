@@ -3062,6 +3062,8 @@ public class EpubPage internal constructor(
 
         paintPageBackground(page, canvas, deviceCtm, nested)
 
+        var ctm = deviceCtm
+        val saved = ArrayList<KiteMatrix>()
         fun paintLine(line: PositionedLine) {
             // CSS Writing Modes 4, 6.3 and 6.4: line-over is the right side in both
             // vertical modes, which in vertical-lr is the line's block-end side. So a
@@ -3072,7 +3074,7 @@ public class EpubPage internal constructor(
                 if (page.verticalLr) minOf(line.yTop + line.height, bandBottom) - line.ascent + shift
                 else line.yTop + line.ascent - shift,
             )
-            fun runTransform(run: PlacedRun, shift: Double = run.baselineShift): KiteMatrix = deviceCtm.concat(KiteMatrix(
+            fun runTransform(run: PlacedRun, shift: Double = run.baselineShift): KiteMatrix = ctm.concat(KiteMatrix(
                 0.0, -1.0, 1.0, 0.0, axisX(shift), displayHeight - margin - run.x,
             ))
             for (run in line.runs) paintRunBackground(run, canvas, runTransform(run))
@@ -3094,7 +3096,7 @@ public class EpubPage internal constructor(
                     val baseline = pen + run.paintWidth / 2.0 + UPRIGHT_CENTER * run.fontSize
                     canvas.drawGlyphs(
                         combined, run.fontSize, unitsPerEm = run.unitsPerEm, hasOutlines = run.hasOutlines, fontSpec = run.fontSpec,
-                        textToDevice = deviceCtm.concat(KiteMatrix(scale, 0.0, 0.0, 1.0, x0, displayHeight - baseline)),
+                        textToDevice = ctm.concat(KiteMatrix(scale, 0.0, 0.0, 1.0, x0, displayHeight - baseline)),
                         color = run.color, alpha = run.alpha, blendMode = KiteBlendMode.Normal,
                     )
                     paintRunLines(run, canvas, vertical = true) { shift -> runTransform(run, shift) }
@@ -3116,7 +3118,7 @@ public class EpubPage internal constructor(
                         canvas.drawGlyphs(
                             drawn, run.fontSize, unitsPerEm = run.unitsPerEm,
                             hasOutlines = run.hasOutlines, fontSpec = run.fontSpec,
-                            textToDevice = deviceCtm.concat(KiteMatrix.translation(x0, displayHeight - baseline)),
+                            textToDevice = ctm.concat(KiteMatrix.translation(x0, displayHeight - baseline)),
                             color = run.color, alpha = run.alpha, blendMode = KiteBlendMode.Normal,
                         )
                         pen += advPt
@@ -3133,7 +3135,7 @@ public class EpubPage internal constructor(
                         canvas.drawGlyphs(
                             run.glyphs.subList(k, j), run.fontSize, unitsPerEm = run.unitsPerEm,
                             hasOutlines = run.hasOutlines, fontSpec = run.fontSpec,
-                            textToDevice = deviceCtm.concat(tm),
+                            textToDevice = ctm.concat(tm),
                             color = run.color, alpha = run.alpha, blendMode = KiteBlendMode.Normal,
                         )
                         pen += segAdv
@@ -3145,17 +3147,22 @@ public class EpubPage internal constructor(
             // Replaced content stays upright. Its physical width occupies the
             // line-over side of the baseline, while its height advances the inline pen.
             for (im in line.images) {
-                if (im.visible) paintLineImage(page, im, canvas, deviceCtm, axisX(im.rise), displayHeight - margin - im.x - im.height, cancellation)
+                if (im.visible) paintLineImage(page, im, canvas, ctm, axisX(im.rise), displayHeight - margin - im.x - im.height, cancellation)
             }
         }
 
         paintInOrder(
             page, cancellation,
-            deco = { box -> paintBox(page, box, canvas, deviceCtm) },
+            deco = { box -> paintBox(page, box, canvas, ctm) },
             line = ::paintLine,
-            begin = { scope -> openEffect(page, canvas, deviceCtm, deviceCtm, scope) },
-            end = { scope -> closeEffect(canvas, scope) },
-            image = { box -> paintImageBox(page, box, canvas, deviceCtm, cancellation) },
+            begin = { scope ->
+                if (scope.kind == EffectKind.TRANSFORM) {
+                    saved += ctm
+                    ctm = ctm.concat(yUpMatrix(displayTransform(page, scope.box) ?: KiteMatrix.IDENTITY))
+                } else openEffect(page, canvas, ctm, deviceCtm, scope)
+            },
+            end = { scope -> if (scope.kind == EffectKind.TRANSFORM) ctm = saved.removeAt(saved.lastIndex) else closeEffect(canvas, scope) },
+            image = { box -> paintImageBox(page, box, canvas, ctm, cancellation) },
         )
         if (!nested) canvas.endPage()
     }
@@ -3227,8 +3234,8 @@ public class EpubPage internal constructor(
         val scopes = ArrayList<EffectScope>()
         for (box in page.effectBoxes) {
             if (box.lastRank < box.decoRank) continue
-            // A transform moves the box and all it holds, so it comes first; vertical pages do not transform.
-            if (box.style.transform != null && !page.vertical) scopes += EffectScope(box, EffectKind.TRANSFORM, box.decoRank, box.lastRank)
+            // A transform moves the box and all it holds, so it comes first.
+            if (box.style.transform != null) scopes += EffectScope(box, EffectKind.TRANSFORM, box.decoRank, box.lastRank)
             if (box.style.opacity < 1.0) scopes += EffectScope(box, EffectKind.GROUP, box.decoRank, box.lastRank)
             // Overflow clips the content, not the box's own background and border, which paint first.
             if (box.style.clipsOverflow && box.lastRank > box.decoRank) scopes += EffectScope(box, EffectKind.CLIP, box.decoRank + 1, box.lastRank)
@@ -3408,25 +3415,25 @@ public class EpubPage internal constructor(
 
     /**
      * [box]'s `transform` in the display space of [page], y down, about its `transform-origin`
-     * in its border box. Null without a transform, and in vertical writing (#28).
+     * in its border box, both on the sides of the page also in vertical writing (#28). Null without a transform.
      */
     private fun displayTransform(page: PageRender, box: LayoutBox): KiteMatrix? {
         val functions = box.style.transform ?: return null
-        if (page.vertical) return null
-        val w = box.borderBoxWidth
-        val h = box.borderBoxHeight
+        val rect = placeOf(page, box).rect
+        val w = rect.right - rect.left
+        val h = rect.top - rect.bottom
         val (ox, oy) = box.style.transformOrigin
-        return transformMatrix(functions, w, h, page.margin + box.x + ox.resolve(w), displayY(page, box.y) + oy.resolve(h))
+        return transformMatrix(functions, w, h, rect.left + ox.resolve(w), displayHeight - rect.top + oy.resolve(h))
     }
 
-    /** The `transform` of a picture of a line in the page space, about the origin in its border box. Null as in [displayTransform]. */
+    /** The `transform` of a picture of a line in the page space, about the origin in its border box, or null without one. */
     private fun lineTransform(page: PageRender, im: PlacedImage, left: Double, bottom: Double): KiteMatrix? {
         val style = im.moved ?: return null
-        if (page.vertical) return null
-        val x = left - style.paddingLeftPt - style.borderLeft.effective
-        val y = displayHeight - bottom - im.height - style.paddingTopPt - style.borderTop.effective
-        val w = im.width + style.paddingLeftPt + style.paddingRightPt + style.borderLeft.effective + style.borderRight.effective
-        val h = im.height + style.paddingTopPt + style.paddingBottomPt + style.borderTop.effective + style.borderBottom.effective
+        val inset = imageInset(style).let { PageSides.of(modeOf(page), it.blockStart, it.blockEnd, it.inlineStart, it.inlineEnd) }
+        val x = left - inset.left
+        val y = displayHeight - bottom - im.height - inset.top
+        val w = im.width + inset.left + inset.right
+        val h = im.height + inset.top + inset.bottom
         val (ox, oy) = style.transformOrigin
         return yUpMatrix(transformMatrix(style.transform.orEmpty(), w, h, x + ox.resolve(w), y + oy.resolve(h)))
     }

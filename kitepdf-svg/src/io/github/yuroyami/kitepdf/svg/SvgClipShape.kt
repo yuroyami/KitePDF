@@ -14,6 +14,8 @@ internal class SvgClipShape private constructor(
     val box: String?,
     private val name: String?,
     private val arguments: String,
+    /** The value that it was read from. */
+    val text: String,
 ) {
     /** The shape in the space where [on] is its box, with its fill rule, or null for one that does not read. */
     fun path(on: SvgBox, units: SvgUnits, image: SvgImage): SvgImage.ClipRegion? = Reader(on, units).run {
@@ -160,7 +162,7 @@ internal class SvgClipShape private constructor(
         fun of(raw: String?): SvgClipShape? {
             val s = raw?.trim() ?: return null
             val open = s.indexOf('(')
-            if (open < 0) return s.lowercase().takeIf { it in BOXES }?.let { SvgClipShape(it, null, "") }
+            if (open < 0) return s.lowercase().takeIf { it in BOXES }?.let { SvgClipShape(it, null, "", s) }
             // The end of a style closes what is open (CSS Syntax 3, 5.4.9).
             val close = s.lastIndexOf(')').takeIf { it > open } ?: s.length
             val head = s.substring(0, open).trim().lowercase().split(' ')
@@ -168,7 +170,7 @@ internal class SvgClipShape private constructor(
             val name = head.last().takeIf { it in SHAPES } ?: return null
             val box = (if (head.size > 1) head[0] else rest.ifEmpty { null })
             if (head.size > 2 || box != null && box !in BOXES || head.size > 1 && rest.isNotEmpty()) return null
-            return SvgClipShape(box, name, s.substring(open + 1, close))
+            return SvgClipShape(box, name, s.substring(open + 1, close), s)
         }
 
         /** The parts of [s] between the commas that stand in no parentheses. */

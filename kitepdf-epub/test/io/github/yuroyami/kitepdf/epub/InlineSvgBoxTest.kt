@@ -18,8 +18,9 @@ class InlineSvgBoxTest {
     private fun page(
         body: String, extra: List<Pair<String, ByteArray>> = emptyList(),
         settings: EpubSettings = EpubSettings(pageWidth = SIZE * 0.75, pageHeight = SIZE * 0.75, margin = 0.0),
+        rules: String = "svg,img{display:block}",
     ): KiteRaster {
-        val css = "<style>body,p,div{margin:0} svg,img{display:block}</style>"
+        val css = "<style>body,p,div{margin:0} $rules</style>"
         val page = EpubDocument.open(EpubFixtures.epub(css + body, extra), settings).pages.first()
         val canvas = KiteRasterCanvas(SIZE, SIZE)
         canvas.clear(RgbColor.WHITE)
@@ -182,6 +183,7 @@ class InlineSvgBoxTest {
             "a rule" to "<style>.m{transform:translate(20px,0)}</style>${svg("class='m'", square)}",
             "a style" to svg("style='transform:translate(20px,0)'", square),
             "the attribute" to svg("transform='translate(20 0)'", square),
+            "calc" to svg("style='transform:translate(calc(5px + 3 * 5px), calc(1px - 1px))'", square),
             "translate" to "<style>.m{translate:20px}</style>${svg("class='m'", square)}",
             "beside text" to "<div style='font-size:0;line-height:0'>${svg("style='transform:translate(20px,0);display:inline'", square)}</div>",
         )) assertEquals(20..59, page(body).inkAcross(20), what)
@@ -214,11 +216,62 @@ class InlineSvgBoxTest {
         assertEquals(10..29, page("<style>svg{filter:url(#f)}</style>${svg("", offset)}").inkAcross(20), "a filter that moves")
     }
 
-    /** `display` is no presentation attribute of an outermost svg, which Chromium shows, but its style is. */
+    /** The attribute hides an outermost svg too, and any `display` of a style beats it. The page's own rule here is `display: block`. */
     @Test
-    fun the_display_attribute_of_an_svg_says_nothing() {
+    fun the_display_attribute_of_an_svg_counts_below_its_styles() {
+        assertEquals(null, page("<div>${svg("display='none'", square)}</div><p>.</p>", rules = "").inkDown(38))
         assertEquals(0..39, page(svg("display='none'", square)).inkAcross(20))
         assertEquals(null, page(svg("style='display:none'", square) + "<p>.</p>").inkDown(38))
+    }
+
+    /** The places are Chromium's. */
+    @Test
+    fun a_transform_attribute_reads_as_svg_writes_it() {
+        fun across(attrs: String) = page(svg(attrs, square)).inkAcross(20)
+        for (attrs in listOf("transform='translate(30-10)'", "transform='translate(30,-10)'", "transform=' translate ( 30 , -10 ) '", "transform='translate(25),translate(5 -10)'")) {
+            assertEquals(30..69, across(attrs), attrs)
+        }
+        // One in error does nothing.
+        for (error in listOf("translate(20,10) foo", "rotate(30 30)", "rotate(30deg)", "translate(20px)", "translate(20 10", "TRANSLATE(20)", "translate(20,)", "translate(20),")) {
+            assertEquals(0..39, across("transform='$error'"), error)
+        }
+        val half = "<rect width='20' height='40' fill='red'/>"
+        assertEquals(10..29, page(svg("transform='rotate(90)' transform-origin='10 20'", half)).inkDown(20), "an origin")
+        page(svg("transform='${"scale(".repeat(100_000)}'", square)).assertPixel(0xff0000, 20, 20, "a long one")
+    }
+
+    @Test
+    fun a_transform_applies_in_vertical_writing() {
+        for ((mode, at) in listOf("vertical-rl" to 160, "vertical-lr" to 0)) for (style in listOf("display:inline;vertical-align:top", "display:block")) {
+            fun moved(transform: String) = page("<style>html{writing-mode:$mode}</style><div style='font-size:0;line-height:0'>${svg("style='$style;$transform'", square)}</div>")
+            val still = moved("")
+            assertEquals(at..at + 39, still.inkAcross(20), "$mode $style")
+            val shifted = moved("transform:translate(${if (at == 0) 20 else -20}px,10px)")
+            assertEquals(if (at == 0) 20..59 else 140..179, shifted.inkAcross(30), "$mode $style")
+            assertEquals(10..49, shifted.inkDown(if (at == 0) 30 else 150), "$mode $style")
+        }
+    }
+
+    /** They count in the pixels of the box, outside the viewBox, as in Chromium. */
+    @Test
+    fun a_clip_a_mask_and_a_filter_count_in_the_pixels_of_the_box() {
+        val rect = "<rect x='10' y='10' width='20' height='10' fill='white'/>"
+        val all = "<rect width='80' height='80'/>"
+        for (box in listOf("", "viewBox='0 0 40 40'", "viewBox='0 0 20 20'")) for ((what, attrs, def) in listOf(
+            Triple("clip-path", "clip-path='url(#a)'", "<clipPath id='a'>$rect</clipPath>"),
+            Triple("mask", "mask='url(#a)'", "<mask id='a'>$rect</mask>"),
+            Triple("a filter's region", "filter='url(#a)'", "<filter id='a' filterUnits='userSpaceOnUse' x='10' y='10' width='20' height='10'><feOffset/></filter>"),
+        )) {
+            val page = page(svg("$box $attrs", def + all))
+            assertEquals(10..29, page.inkAcross(15), "$what $box")
+            assertEquals(10..19, page.inkDown(15), "$what $box")
+        }
+    }
+
+    @Test
+    fun a_switch_of_an_svg_is_not_one_of_epub() {
+        val inner = "<switch><g requiredExtensions='http://ns.adobe.com/x'><rect width='9' height='9'/></g><g>$square</g></switch>"
+        page(svg("", inner)).assertPixel(0xff0000, 20, 20, "the fallback")
     }
 
     @Test
@@ -232,6 +285,8 @@ class InlineSvgBoxTest {
         assertTrue(!plain.bold && !plain.italic, "$plain")
         val styled = font("<div style='font:italic bold 20px monospace'>%</div>")
         assertTrue(styled.bold && styled.italic && styled.family == KiteFontFamily.Monospace, "$styled")
+        assertTrue(font("<div style='font:oblique 10deg bolder 20px serif'>%</div>").let { it.bold && it.italic }, "bolder and oblique")
+        assertEquals(KiteFontFamily.Serif, plain.family, "the font of the page")
         assertTrue(font("<h1>%</h1>").bold, "a heading")
         assertTrue(!font("<h1>%</h1>", "font-weight='normal'").bold, "the svg's own weight")
     }

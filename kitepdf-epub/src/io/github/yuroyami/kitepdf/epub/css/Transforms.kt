@@ -50,10 +50,19 @@ internal class TransformParser(private val length: (String) -> Double?) {
         while (i < v.length) {
             if (v[i].isWhitespace()) { i++; continue }
             val open = v.indexOf('(', i)
-            val close = v.indexOf(')', open + 1)
-            if (open < 0 || close < 0) return null
+            if (open < 0) return null
+            // An argument can have parentheses of its own, as `calc()` does.
+            val commas = arrayListOf(open)
+            var close = open
+            var depth = 0
+            do {
+                when (v[close]) { '(' -> depth++; ')' -> depth--; ',' -> if (depth == 1) commas += close }
+                close++
+            } while (depth > 0 && close < v.length)
+            if (depth > 0) return null
+            commas += --close
             val name = v.substring(i, open).trim().lowercase()
-            val args = v.substring(open + 1, close).split(',').map { it.trim() }.filter { it.isNotEmpty() }
+            val args = commas.zipWithNext { from, to -> v.substring(from + 1, to).trim() }.filter { it.isNotEmpty() }
             out += function(name, args) ?: return null
             i = close + 1
         }

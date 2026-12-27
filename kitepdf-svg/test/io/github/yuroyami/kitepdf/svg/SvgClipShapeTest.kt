@@ -5,6 +5,8 @@ import kotlin.math.abs
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
+import kotlin.time.Duration.Companion.seconds
+import kotlin.time.TimeSource
 
 /** A `clip-path` that is a basic shape (CSS Masking 1, 5.1; #1464). The boxes and the counts of pixels are Chromium's. */
 class SvgClipShapeTest {
@@ -41,6 +43,38 @@ class SvgClipShapeTest {
         assertInk("a group", listOf(45, 21, 85, 59), 880, "<g style='clip-path:circle(20px)'><rect x='20' y='20' width='40' height='40' fill='red'/><rect x='70' y='20' width='40' height='40' fill='red'/></g>")
         assertInk("a transform", listOf(50, 50, 90, 90), 1280, "<rect x='0' y='0' width='40' height='40' fill='red' transform='translate(30 30) scale(2)' style='clip-path:circle(10px at 20px 20px)'/>")
         assertInk("the attribute", listOf(30, 30, 70, 70), 1280, "<rect x='20' y='20' width='80' height='60' fill='red' clip-path='circle(20px at 30px 30px)'/>")
+    }
+
+    /** What clips the outermost svg counts in its own pixels, outside its viewBox, whatever it draws. */
+    @Test
+    fun a_shape_of_the_outermost_svg_counts_from_its_box() {
+        fun assertRoot(box: List<Int>, ink: Int, clip: String, defs: String = "") {
+            for (view in listOf("", "viewBox='0 0 60 60'", "viewBox='0 0 120 120'")) {
+                assertInk("$clip $view", box, ink, "$defs<rect width='120' height='120' fill='red'/>", "$view style='clip-path:$clip'")
+            }
+        }
+        assertRoot(listOf(30, 30, 90, 90), 3600, "inset(25%)")
+        assertRoot(listOf(40, 40, 80, 80), 1257, "circle(20px)")
+        assertRoot(listOf(10, 10, 40, 30), 600, "url(#c)", "<clipPath id='c'><rect x='10' y='10' width='30' height='20'/></clipPath>")
+        assertRoot(listOf(30, 30, 90, 90), 3600, "url(#c)", "<clipPath id='c' clipPathUnits='objectBoundingBox'><rect x='.25' y='.25' width='.5' height='.5'/></clipPath>")
+    }
+
+    @Test
+    fun a_shape_on_a_clip_path_cuts_it() {
+        val clip = "<clipPath id='c' style='clip-path:inset(10px)'><rect x='20' y='20' width='40' height='90'/></clipPath>"
+        assertInk("a shape on a clip path", listOf(30, 30, 60, 70), 1200, "$clip<rect x='20' y='20' width='80' height='60' fill='red' clip-path='url(#c)'/>")
+    }
+
+    /** Each of the elements has a box of its own, so none of them can use the outline of another. */
+    @Test
+    fun a_long_shape_on_many_elements_ends() {
+        val shape = "polygon(${(0 until 20_000).joinToString { "${it % 7}px ${it % 11}px" }})"
+        val svg = "<svg xmlns='http://www.w3.org/2000/svg' width='40' height='40'><style>rect{clip-path:$shape}</style>" +
+            (0 until 3_000).joinToString("") { "<rect x='${it / 100.0}' width='9' height='9'/>" } + "</svg>"
+        val started = TimeSource.Monotonic.markNow()
+        SvgDocument.open(svg.encodeToByteArray()).pages.single().toRaster()
+        assertTrue(started.elapsedNow() < 40.seconds, "${started.elapsedNow()}")
+        println("LONGSHAPE ${started.elapsedNow()}")
     }
 
     @Test
