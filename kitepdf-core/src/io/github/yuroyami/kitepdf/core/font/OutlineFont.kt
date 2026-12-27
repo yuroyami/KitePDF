@@ -1,6 +1,8 @@
 package io.github.yuroyami.kitepdf.core.font
 
 import io.github.yuroyami.kitecanvas.vector.KitePath
+import io.github.yuroyami.kitefont.SfntWriter
+import io.github.yuroyami.kitefont.Cff2Converter as CffWriter
 import io.github.yuroyami.kitepdf.core.ByteArrayBuilder
 import io.github.yuroyami.kitepdf.core.KiteRawApi
 import kotlin.math.ceil
@@ -116,13 +118,9 @@ public class OutlineFont(
     private fun inFile(): List<Glyph> = if (glyphs.size > 1) glyphs else glyphs + Glyph(null, 0.0, "", 0)
 
     /** The bare CFF program, which a PDF embeds as `CIDFontType0C` (ISO 32000-1, Table 126). Each CID is its glyph's number. */
-    public fun toCff(): ByteArray = Cff2Converter.cidKeyed(
+    public fun toCff(): ByteArray = CffWriter.cidKeyed(
         postScriptName,
-        inFile().map { g ->
-            // The width is one more operand of the first operator (Technical Note 5177, 3.1).
-            val width = ByteArrayBuilder(4).also { Cff2Converter.num(it, units(g.advance).toDouble()) }.toByteArray()
-            width + Cff2Converter.charString(g.written)
-        },
+        inFile().map { CffWriter.charString(it.written?.reopened(), units(it.advance).toDouble()) },
         unitsPerEm,
     )
 
@@ -179,7 +177,6 @@ public class OutlineFont(
         val maxp = table(6) { appendU32BE(0x00005000); i16(glyphs.size) }
         return SfntWriter.assemble(
             mapOf("CFF " to toCff(), "OS/2" to os2, "cmap" to cmapTable(byCodePoint), "head" to head, "hhea" to hhea, "hmtx" to hmtx, "maxp" to maxp, "name" to nameTable(), "post" to post),
-            SfntWriter.SFNT_CFF,
         )
     }
 
@@ -254,7 +251,21 @@ public class OutlineFont(
                 if (!fits) return false
             }
             // The width is one more number in front.
-            return path.segments.size <= (MAX_CHAR_STRING - 6) / MAX_SEGMENT || Cff2Converter.charString(path).size + 5 <= MAX_CHAR_STRING
+            return path.segments.size <= (MAX_CHAR_STRING - 6) / MAX_SEGMENT || CffWriter.charString(path.reopened()).size + 5 <= MAX_CHAR_STRING
         }
     }
+}
+
+/** This path with a move after each close that a line or a curve follows, which goes on from where the closed contour began. */
+private fun KitePath.reopened(): KitePath {
+    var start: KitePath.Segment.MoveTo? = null
+    var closed = false
+    val out = ArrayList<KitePath.Segment>(segments.size)
+    for (s in segments) {
+        if (s is KitePath.Segment.MoveTo) start = s
+        else if (closed && s != KitePath.Segment.Close) start?.let { out += it }
+        closed = s == KitePath.Segment.Close
+        out += s
+    }
+    return if (out.size == segments.size) this else KitePath(out)
 }

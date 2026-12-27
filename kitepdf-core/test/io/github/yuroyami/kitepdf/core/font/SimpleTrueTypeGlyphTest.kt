@@ -1,5 +1,6 @@
 package io.github.yuroyami.kitepdf.core.font
 
+import io.github.yuroyami.kitefont.SfntWriter
 import io.github.yuroyami.kitepdf.core.parser.IndirectResolver
 import io.github.yuroyami.kitepdf.core.parser.PdfArray
 import io.github.yuroyami.kitepdf.core.parser.PdfDictionary

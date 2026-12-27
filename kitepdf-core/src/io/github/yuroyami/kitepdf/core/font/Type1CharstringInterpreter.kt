@@ -361,3 +361,9 @@ internal class Type1CharstringInterpreter(
         }
     }
 }
+
+/**
+ * The most charstring bytes one glyph may read, subroutines included. A real glyph reads a few
+ * thousand at most, CJK and heavily hinted ones included (#981).
+ */
+private const val MAX_CHARSTRING_STEPS = 200_000

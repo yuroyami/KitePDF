@@ -2,34 +2,19 @@ package io.github.yuroyami.kitepdf.core
 
 import io.github.yuroyami.kitepdf.core.font.TrueTypeFont
 import kotlin.test.Test
-import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
-/**
- * A font keeps one copy of each glyph it has drawn: the path, not the boxed
- * points it was built from as well. Kept together they doubled what every
- * drawn glyph retained, about 4 KB against a 200 byte glyf record (#228).
- */
+/** A drawn glyph is not read again each time a page draws it (#228). */
 class GlyphPathCacheTest {
 
     @Test
-    fun a_drawn_glyph_keeps_its_path_and_not_its_points() {
+    fun a_path_is_built_once() {
         val font = TrueTypeFont.parse(squareFont())
         val path = assertNotNull(font.outlinePath(1))
         assertTrue(path.segments.size >= 5, "a real square: move, lines, close")
         assertSame(path, font.outlinePath(1), "the path is built once")
-        assertEquals(0, font.cachedOutlines, "the point form is not kept behind the path")
-    }
-
-    @Test
-    fun asking_for_the_points_still_caches_them() {
-        val font = TrueTypeFont.parse(squareFont())
-        assertNotNull(font.outline(1))
-        assertEquals(1, font.cachedOutlines)
-        assertNotNull(font.outlinePath(1))
-        assertEquals(1, font.cachedOutlines, "a path built from cached points adds nothing")
     }
 
     /** Glyph 1 is a 100-unit square: one contour, four on-curve points. */

@@ -42,6 +42,7 @@ KitePDF is not at version 1.0 yet, so its public API can change in a minor relea
 | Editing the other formats | EPUB: metadata, chapters, contents, cover and files. CBZ: metadata and pages. SVG: elements, styles, size and crop. XPS: pages, stamps, outline and metadata. What you do not change keeps its bytes. |
 | Creating | PDF, EPUB 3, CBZ, SVG, and XPS or OpenXPS documents, with text in embedded fonts (as a subset), shapes, images, gradients, links, an outline and metadata. A PDF also takes annotations and the tags that a screen reader follows. |
 | Converting | A page of any format draws into a PDF, an SVG or an XPS page as vectors, and `convertTo` saves a whole document as PDF, XPS, EPUB, CBZ, SVG or a Kindle file (`.azw3`). A Kindle, FB2, HTML or text book becomes an EPUB. |
+| Fonts | KiteFont, a pure-Kotlin font library, reads TrueType, OpenType and CFF fonts, with their kerning, ligatures, marks and right-to-left text |
 | Images | ImageKodec, a pure-Kotlin codec library, decodes PNG, JPEG, GIF, BMP, TIFF, WebP, AVIF, JPEG XL, JPEG 2000 and JPEG XR images, and the JBIG2 and CCITT data of PDF files |
 | Color | Device color spaces, CalGray and CalRGB, Lab, Indexed, Separation and DeviceN. ICC profiles for gray, RGB and CMYK, with matrix and TRC or with lookup tables, through the rendering intent of the document. A CMYK output intent converts DeviceCMYK. |
 | Signing | PDF, XPS and EPUB. `PdfSigner`, `XpsSigner` and `EpubSigner` give your app the bytes to sign, then embed the signature that it makes with its own key. |

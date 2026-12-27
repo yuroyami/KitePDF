@@ -281,6 +281,10 @@ of single platforms, such as `kitepdf-iosarm64`, are gone. The `-jvm` and `-andr
   with about half the memory, and a fax with a damaged row keeps the rows after it when the
   data marks where rows start. An app that uses ArchiveKodec itself must move to 1.0.0-beta01 too, because both
   versions hold the same classes (#1430).
+- `kitepdf-core` reads fonts with KiteFont 0.2.0, the font library of the Kite family, in place of its own copy of the
+  same code. The API stays the same, and every other Kite library now shares one font engine. A few fonts draw better:
+  a TrueType glyph starts at the left side bearing that the font gives, the parts of a scaled composite glyph keep their
+  fractions of a unit, and the scale of an OpenType font with CFF outlines comes from its `head` table, as in FreeType (#1042).
 - `kitepdf-javascript` depends on KiteJS 0.9.1, up from 0.8.0. On JS and Wasm, an app adds
   `@js-joda/timezone` 3.2.1 in place of 2.23.0. The instruction budget now counts the work inside the built-in
   functions, so a script reaches its limit sooner. A host function gets a `Date` as an `Instant`, a `Map` as a Map

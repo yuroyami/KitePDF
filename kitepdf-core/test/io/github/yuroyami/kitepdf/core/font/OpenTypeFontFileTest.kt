@@ -67,13 +67,13 @@ class OpenTypeFontFileTest {
     }
 
     @Test
-    fun an_opentype_cff_font_without_a_font_matrix_takes_units_per_em_from_head() {
+    fun an_opentype_cff_font_takes_units_per_em_from_head() {
         val font = type0("CIDFontType0", TestSfnt.openTypeCff(TestCff.simple(), unitsPerEm = 2000))
         assertEquals(1000, font.unitsPerEm)
         assertEquals(listOf(halfBox), outlines(font, TestCff.bytes(0, 1)))
-        // A FontMatrix of its own wins over head.
+        // The size stays that of head when the FontMatrix gives another one, as in FreeType.
         val own = TestCff.simple(TestCff.matrix("0.001", "0", "0", "0.001", "0", "0"))
-        assertEquals(listOf(box), outlines(type0("CIDFontType0", TestSfnt.openTypeCff(own, unitsPerEm = 2000)), TestCff.bytes(0, 1)))
+        assertEquals(listOf(halfBox), outlines(type0("CIDFontType0", TestSfnt.openTypeCff(own, unitsPerEm = 2000)), TestCff.bytes(0, 1)))
     }
 
     @Test

@@ -78,13 +78,15 @@ class BidiConformanceTest {
                 line.startsWith("@Levels:") -> expectedLevels = line.substringAfter(':').trim().split(' ').filter { it.isNotEmpty() }
                 line.startsWith("@Reorder:") -> expectedOrder = line.substringAfter(':').trim().split(' ').filter { it.isNotEmpty() }.map { it.toInt() }
                 else -> {
-                    val types = line.substringBefore(';').trim().split(' ').map { CLASSES.getValue(it) }.toIntArray()
+                    val types = line.substringBefore(';').trim().split(' ').map { CLASSES.getValue(it) }
+                    // One character of each class, and for ON one that is no bracket.
+                    val cps = IntArray(types.size) { characters.getValue(types[it]) }
                     val set = line.substringAfter(';').trim().toInt()
                     for ((bit, level) in listOf(1 to -1, 2 to 0, 4 to 1)) {
                         if (set and bit == 0) continue
                         total++
-                        val paraLevel = if (level < 0) Bidi.baseLevelOfTypes(types) else level
-                        val levels = Bidi.resolve(types, null, paraLevel, intArrayOf(types.size))
+                        val paraLevel = Bidi.baseLevel(cps, level.takeIf { it >= 0 })
+                        val levels = Bidi.resolveLevels(cps, paraLevel)
                         val order = Bidi.reorderVisually(levels).filter { expectedLevels[it] != "x" }
                         val levelsMatch = types.indices.all { expectedLevels[it] == "x" || expectedLevels[it].toInt() == levels[it] }
                         if (!levelsMatch || order != expectedOrder) {
@@ -96,6 +98,11 @@ class BidiConformanceTest {
         }
         println("bidi class tests: ${total - failures.size} of $total pass")
         assertTrue(failures.isEmpty(), failures.take(10).joinToString("\n"))
+    }
+
+    private val characters: Map<Int, Int> by lazy {
+        val codes = listOf(0x21) + (0..0x20FF)
+        CLASSES.values.associateWith { type -> codes.first { Bidi.classify(it) == type } }
     }
 
     private val CLASSES = mapOf(

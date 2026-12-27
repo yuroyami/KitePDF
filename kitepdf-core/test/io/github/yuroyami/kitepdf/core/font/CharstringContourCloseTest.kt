@@ -16,7 +16,7 @@ class CharstringContourCloseTest {
             n(0), n(0), 21, n(10), 6, n(10), 7,
             n(20), n(0), 21, n(10), 6, n(10), 7, 14,
         )
-        val path = CharstringInterpreter(cs, emptyList(), emptyList(), 0.0, 0.0).interpret()
+        val path = CffFont.parse(TestCff.simple(glyph = cs)).outline(1)!!
         val kinds = path.segments.map {
             when (it) {
                 is KitePath.Segment.MoveTo -> "M"

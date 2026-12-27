@@ -1,5 +1,6 @@
 package io.github.yuroyami.kitepdf.core.font
 
+import io.github.yuroyami.kitefont.SfntWriter
 import io.github.yuroyami.kitepdf.core.ByteArrayBuilder
 import io.github.yuroyami.kitepdf.core.KiteRawApi
 
@@ -52,7 +53,7 @@ public object OpenTypeSubsetter {
         // Format 3 has no glyph names, so it holds for any set of glyphs.
         tables["post"] = (font.rawTable("post")?.takeIf { it.size >= 32 }?.copyOf(32) ?: ByteArray(32)).also { put16(it, 0, 3); put16(it, 2, 0) }
         vertical(font, oldToNew, tables)
-        return Subset(SfntWriter.assemble(tables, if (isCff) SfntWriter.SFNT_CFF else 0x00010000L), oldToNew)
+        return Subset(SfntWriter.assemble(tables), oldToNew)
     }
 
     private val TrueTypeFont.advanceWidth: (Int) -> Int get() = { advanceWidth(it) }

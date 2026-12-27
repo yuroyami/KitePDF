@@ -239,14 +239,14 @@ internal object TestCff {
     fun matrix(vararg numbers: String): ByteArray = numbers.fold(ByteArray(0)) { acc, s -> acc + real(s) } + bytes(12, 7)
 
     /** A non-CID program: glyph 0 is `.notdef` and glyph 1 is the box. [topMatrix] goes in the Top DICT. */
-    fun simple(topMatrix: ByteArray = ByteArray(0), glyph: ByteArray = BOX, copies: Int = 1, glyphs: List<ByteArray>? = null): ByteArray {
+    fun simple(topMatrix: ByteArray = ByteArray(0), glyph: ByteArray = BOX, copies: Int = 1, glyphs: List<ByteArray>? = null, globalSubrs: List<ByteArray> = emptyList()): ByteArray {
         val name = index(listOf("Test".encodeToByteArray()))
         val empty = index(emptyList())
         val charStrings = index(listOf(bytes(14)) + (glyphs ?: List(copies) { glyph }))
         fun top(cs: Int, priv: Int) = topMatrix + int5(cs) + bytes(17) + int5(PRIVATE.size) + int5(priv) + bytes(18)
-        val csOffset = 4 + name.size + index(listOf(top(0, 0))).size + 2 * empty.size
+        val csOffset = 4 + name.size + index(listOf(top(0, 0))).size + empty.size + index(globalSubrs).size
         val privOffset = csOffset + charStrings.size
-        return bytes(1, 0, 4, 4) + name + index(listOf(top(csOffset, privOffset))) + empty + empty + charStrings + PRIVATE
+        return bytes(1, 0, 4, 4) + name + index(listOf(top(csOffset, privOffset))) + empty + index(globalSubrs) + charStrings + PRIVATE
     }
 
     /**

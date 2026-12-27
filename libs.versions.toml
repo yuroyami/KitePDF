@@ -35,6 +35,9 @@ kiteplayer = "0.4.0"
 # and the two renderer modules, not by :kitepdf-core.
 kitecanvas = "0.4.0"
 
+# KiteFont reads and shapes the fonts: TrueType, OpenType and CFF (#1042).
+kitefont = "0.2.0"
+
 # Robolectric, for the Android host tests of :kitepdf-compose-viewer and :kitepdf-native-renderer only: its
 # native graphics draw a canvas on the JVM, so Android drawing and text can be checked without a device.
 robolectric = "4.19-beta-1"
@@ -76,6 +79,7 @@ kiteplayer-compose = { module = "io.github.yuroyami:kiteplayer-compose", version
 # KiteCanvas pixels: raw pixels to BufferedImage, Bitmap, CGImage, Skia, ImageBitmap and ImageData.
 kitecanvas-pixels = { module = "io.github.yuroyami:kitecanvas-pixels", version.ref = "kitecanvas" }
 kitecanvas-vector = { module = "io.github.yuroyami:kitecanvas-vector", version.ref = "kitecanvas" }
+kitefont = { module = "io.github.yuroyami:kitefont", version.ref = "kitefont" }
 kitecanvas-pixels-compose = { module = "io.github.yuroyami:kitecanvas-pixels-compose", version.ref = "kitecanvas" }
 kitecanvas-pixels-skia = { module = "io.github.yuroyami:kitecanvas-pixels-skia", version.ref = "kitecanvas" }
 kitecanvas-pixels-browser = { module = "io.github.yuroyami:kitecanvas-pixels-browser", version.ref = "kitecanvas" }

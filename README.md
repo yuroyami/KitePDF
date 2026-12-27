@@ -649,6 +649,7 @@ its source.
 
 Part of the Kite family: [KiteCore](https://github.com/yuroyami/KiteCore),
 [ImageKodec](https://github.com/yuroyami/ImageKodec),
+[KiteFont](https://github.com/yuroyami/KiteFont),
 [KiteJS](https://github.com/yuroyami/KiteJS),
 [KitePlayer](https://github.com/yuroyami/KitePlayer),
 [KiteQR](https://github.com/yuroyami/KiteQR).

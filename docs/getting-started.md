@@ -24,7 +24,7 @@ This page takes you from an empty project to a document on screen. You add KiteP
     }
     ```
 
-The `kitepdf` artifact holds every format (PDF, EPUB, CBZ, SVG, XPS and OpenXPS) and depends only on `kotlin-stdlib`, the pure-Kotlin ImageKodec decoders, the pure-Kotlin ArchiveKodec codecs and `kotlinx-coroutines-core`. For one format only, you can add `kitepdf-pdf`, `kitepdf-epub`, `kitepdf-cbz`, `kitepdf-svg` or `kitepdf-xps` instead. With `kitepdf-epub` alone, books are not hyphenated until you add `kitepdf-hyphenation` and register the languages you need with `Hyphenator.register` ([Hyphenation](epub.md#hyphenation)).
+The `kitepdf` artifact holds every format (PDF, EPUB, CBZ, SVG, XPS and OpenXPS) and depends only on `kotlin-stdlib`, the pure-Kotlin ImageKodec decoders, the pure-Kotlin ArchiveKodec codecs, the KiteFont font engine, the KiteCanvas vector layer and `kotlinx-coroutines-core`. For one format only, you can add `kitepdf-pdf`, `kitepdf-epub`, `kitepdf-cbz`, `kitepdf-svg` or `kitepdf-xps` instead. With `kitepdf-epub` alone, books are not hyphenated until you add `kitepdf-hyphenation` and register the languages you need with `Hyphenator.register` ([Hyphenation](epub.md#hyphenation)).
 
 The other artifacts are optional:
 

@@ -44,12 +44,13 @@ apply:
   - //common.module-template.yaml
   - //library.module-template.yaml
 
-# The runtime dependencies beyond kotlin-stdlib: the image codecs and the compression codecs of the Kite lineage,
-# and the vector layer of KiteCanvas. The public canvas API uses its KiteMatrix and KitePath, so it is exported.
+# The runtime dependencies beyond kotlin-stdlib: the image codecs, the compression codecs and the font engine of
+# the Kite lineage, and the vector layer of KiteCanvas. The public canvas API uses its KiteMatrix and KitePath, so it is exported.
 dependencies:
   - $libs.imagekodec
   - $libs.archivekodec
   - $libs.kitecanvas.vector: exported
+  - $libs.kitefont
 
 # The zlib of the system. Nothing is bundled: these call the libz of Apple platforms and the zlib module of Node (#1446).
 dependencies@apple:
@@ -60,7 +61,7 @@ dependencies@js:
 
 settings:
   kotlin:
-    optIns: [ kotlin.RequiresOptIn, io.github.yuroyami.kitepdf.core.KiteRawApi, kotlin.experimental.ExperimentalNativeApi ]
+    optIns: [ kotlin.RequiresOptIn, io.github.yuroyami.kitepdf.core.KiteRawApi, io.github.yuroyami.kitefont.KiteFontEngineApi, kotlin.experimental.ExperimentalNativeApi ]
   android:
     namespace: io.github.yuroyami.kitepdf.core
   publishing:
