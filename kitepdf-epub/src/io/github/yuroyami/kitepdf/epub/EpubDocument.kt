@@ -3557,8 +3557,8 @@ public class EpubPage internal constructor(
     }
 
     /**
-     * An inline-block's box (#840): the background over the border box, which the layout placed,
-     * then each border edge that paints.
+     * The box of an inline-block (#840) or of another inline element (#1466): the background over the
+     * border box, which the layout placed, then each border edge that paints.
      */
     private fun paintInlineBox(box: InlineBox, run: PlacedRun, canvas: KiteCanvas, ctm: KiteMatrix) {
         val w = run.paintWidth
@@ -3566,7 +3566,9 @@ public class EpubPage internal constructor(
         val height = run.boxHeight
         box.background?.let { rectFill(canvas, ctm, 0.0, bottom, w, height, it.color, it.alpha) }
         val rect = KiteRectangle(0.0, bottom, w, bottom + height)
-        BorderPainter(canvas, ctm).straight(PageSides(box.lineOver, box.borderRight, box.lineUnder, box.borderLeft), rect, rect)
+        val right = if (run.boxRight) box.borderRight else Edge.NONE
+        val left = if (run.boxLeft) box.borderLeft else Edge.NONE
+        BorderPainter(canvas, ctm).straight(PageSides(box.lineOver, right, box.lineUnder, left), rect, rect)
     }
 
     /**

@@ -140,7 +140,7 @@ internal class BoxBuilder(
         outer: BuildFrame? = null,
     ) {
         private val children = ArrayList<LayoutBox>()
-        private val inl = Inline(style)
+        private val inl = Inline()
 
         /** The style of the block's first line, until that has come, or null (#1188). */
         private var firstLine: ComputedStyle? = null
@@ -205,6 +205,7 @@ internal class BoxBuilder(
                 endOpening()
                 pendingMarker = null
             } else {
+                inl.splitFrames()
                 // Floats and absolute boxes with no text around them are children of the block itself.
                 children.addAll(inl.takeAsides())
                 inl.reset()
@@ -592,7 +593,9 @@ internal class BoxBuilder(
                 inl.addBlock(altBlock(alt, cs, parentSem).also { it.source = el }, outer)
             else -> {
                 val previous = inl.beginSpan(cs, outer)
+                val framed = inl.beginFrame(cs)
                 inl.appendText(alt, cs)
+                if (framed) inl.endFrame()
                 inl.endSpan(previous)
             }
         }
@@ -981,11 +984,11 @@ internal class BoxBuilder(
         val hasBlocks = inlineBlock && (hasBlockContent(el, ancestors, style) || isEmptyBox(el, ancestors, style))
         val blockContent = hasBlocks && el.tag != "ruby"
         val atom = if (inlineBlock && !hasBlocks) InlineBox(style) else null
-        val background = inl.beginBackground(if (atom == null && !blockContent) style.backgroundColor else null)
         val outerBox = atom?.let { inl.beginBox(it) }
         inl.beginFirstLine(style, inl.firstLineOf(outerStyle)?.let { resolver.compute(el, ancestors, it) })
         val outerSpan = if (atom != null) inl.resetSpan() else if (blockContent) inl.span else inl.beginSpan(style, outerStyle)
         val outerSpanInLine = inl.beginSpanInLine(style, outerStyle, atom != null)
+        val framed = atom == null && !blockContent && inl.beginFrame(style)
         // The first letter in an inline-block is its own, and none of the block around it (CSS 2.1, 5.12.2).
         val outerLetter = inl.letter
         if (atom != null || blockContent) inl.letter = if (atom != null) firstLetterOf(el, ancestors) else null
@@ -1025,7 +1028,7 @@ internal class BoxBuilder(
             }
             resolver.computePseudo(el, ancestors, style, PseudoSide.AFTER, inl.firstLineOf(style))?.let { appendPseudo(it, style, inl) }
         } finally {
-            inl.endBackground(background)
+            if (framed) inl.endFrame()
             if (atom != null) inl.endBox(outerBox)
             if (atom != null || blockContent) { outerLetter?.done = true; inl.letter = outerLetter }
             inl.endSpan(outerSpan)
@@ -1278,8 +1281,8 @@ internal class BoxBuilder(
         }
     }
 
-    /** Per-block inline-run accumulator with HTML whitespace collapsing. [block] is the style of the block when it is an element of its own. */
-    private class Inline(private val block: ComputedStyle? = null) {
+    /** Per-block inline-run accumulator with HTML whitespace collapsing. */
+    private class Inline {
         private var runs = ArrayList<InlineRun>()
         private var pendingSpace = false
         private var pendingSpaceRun: InlineRun? = null
@@ -1287,7 +1290,6 @@ internal class BoxBuilder(
         // for the segment break rules of CSS Text 3, 4.1.3 (#834).
         private var pendingBreak = false
         private var lastCp = 0
-        private var backgroundColor: CssColor? = null
         private var box: InlineBox? = null
 
         /** Whether the runs made now are inside an inline-block's box, which a nested one does not split (#840). */
@@ -1331,7 +1333,9 @@ internal class BoxBuilder(
             beginFirstLine(style, inLine)
             val previous = beginSpan(style, outer)
             val previousInLine = beginSpanInLine(style, outer, false)
+            val framed = beginFrame(style)
             text()
+            if (framed) endFrame()
             endSpan(previous)
             spanInLine = previousInLine
             endFirstLine(style)
@@ -1393,7 +1397,7 @@ internal class BoxBuilder(
         private fun floatLetter(first: FirstLetter, text: String, style: ComputedStyle, origin: Int) {
             val origins = if (origin >= 0 && element != null) Origins(text.length) else null
             val shown = transformPre(text, style.textTransform, style.fullWidth, style.language) { at, count -> origins?.add(origin + at, count) }
-            val run = makeRun(shown, style, origins).copy(span = null, firstLine = null, box = null)
+            val run = makeRun(shown, style, origins).copy(span = null, firstLine = null, box = null, frame = null)
             if (first.runs.isEmpty()) {
                 addAsides(listOf(BlockBox(style, listOf(TextBlockBox(style, first.runs)))))
                 runs.last().aside?.spaceBefore = false
@@ -1405,13 +1409,26 @@ internal class BoxBuilder(
 
         fun endBox(previous: InlineBox?) { box = previous }
 
-        fun beginBackground(color: CssColor?): CssColor? {
-            val previous = backgroundColor
-            if (color != null) backgroundColor = color
-            return previous
+        private var frame: InlineFrame? = null
+
+        /** Runs made until [endFrame] are in the inline element of [style], when it paints a box or takes room beside its text; returns whether it does. */
+        fun beginFrame(style: ComputedStyle): Boolean {
+            if (!InlineFrame.of(style)) return false
+            frame = InlineFrame(InlineBox(style), frame, span, box)
+            return true
         }
 
-        fun endBackground(previous: CssColor?) { backgroundColor = previous }
+        fun endFrame() { frame = frame?.parent }
+
+        /** The text up to here is a block of its own: the elements around it go on in the text after it, and have started with or without text before it. */
+        fun splitFrames() {
+            fun rest(f: InlineFrame): InlineFrame {
+                f.ends = false
+                return InlineFrame(f.box, f.parent?.let(::rest), f.span, f.inside, starts = false)
+            }
+            frame = frame?.let(::rest)
+        }
+
         private var blockHasContent = false
         private var lastWasBreak = false
         // Active <ruby> group: runs made between beginRuby/endRuby carry the id +
@@ -1505,7 +1522,7 @@ internal class BoxBuilder(
         fun hasContent() = runs.any { it.text.isNotEmpty() || it.hardBreak }
 
         fun take(): List<InlineRun> {
-            val r = runs; runs = ArrayList(); reset(); return r
+            val r = runs; splitFrames(); runs = ArrayList(); reset(); return r
         }
 
         fun reset() {
@@ -1521,7 +1538,7 @@ internal class BoxBuilder(
         fun addAsides(boxes: List<LayoutBox>) {
             for (b in boxes) {
                 b.spaceBefore = pendingSpace && blockHasContent && !lastWasBreak
-                runs.add(InlineRun("", fontSizePt = 0.0, aside = b))
+                runs.add(InlineRun("", fontSizePt = 0.0, aside = b, frame = frame))
             }
         }
 
@@ -1735,15 +1752,15 @@ internal class BoxBuilder(
         // place to break (#845).
         private fun samePaint(a: InlineRun, b: InlineRun): Boolean =
             a.underline == b.underline && a.lineThrough == b.lineThrough && a.overline == b.overline && a.backgroundColor == b.backgroundColor &&
-                a.box === b.box && a.visible == b.visible &&
+                a.box === b.box && a.frame === b.frame && a.visible == b.visible &&
                 a.combineGroup == b.combineGroup && a.noWrap == b.noWrap &&
                 // A space outside an element's bidi scope stays out of it, as its order there differs (#932).
                 a.bidi == b.bidi
 
         private fun makeRun(text: String, style: ComputedStyle, origins: Origins? = null): InlineRun {
-            val run = makeRun(text, style, span, backgroundColor, origins)
+            val run = makeRun(text, style, span, null, origins)
             val inLine = firstLineOf(style) ?: return run
-            return run.copy(firstLine = makeRun(inLineText(text, inLine), inLine, spanInLine, backgroundColor ?: firstLines.first().second?.backgroundColor, origins))
+            return run.copy(firstLine = makeRun(inLineText(text, inLine), inLine, spanInLine, firstLines.first().second?.backgroundColor, origins))
         }
 
         /** [text] with the case that the first line gives it. The case that makes two letters of one stays out, so that both texts count alike. */
@@ -1789,10 +1806,10 @@ internal class BoxBuilder(
             overline = style.overline,
             emphasis = emphasisOf(style),
             combineGroup = combineGroup,
-            // An inline-block's box paints its own background, around its padding too (#840), and so does one laid out as a block.
-            backgroundColor = style.backgroundColor.takeIf { style.display == Display.INLINE || (style.display == Display.INLINE_BLOCK && box == null && style !== block) }
-                ?: backgroundColor,
+            // The box of the element paints its background (#840, #1466), but not the one that a first line gives it.
+            backgroundColor = style.backgroundColor.takeIf { style.display == Display.INLINE && style.backgroundColor != frame?.box?.background } ?: backgroundColor,
             box = box,
+            frame = frame,
         )
     }
 

@@ -208,11 +208,17 @@ internal class PlacedRun(
     val lineThrough: DecorationLine? = null,
     val overline: DecorationLine? = null,
     val backgroundColor: CssColor? = null,
-    /** An inline-block's box, which this run of no glyphs paints behind the box's text, with its padding and border (#840). */
+    /** The box of an inline-block or of another inline element (#1466), which this run of no glyphs paints behind its text, with its padding and border (#840). */
     val box: InlineBox? = null,
     /** For a [box] run: where the border box's bottom edge is, up from the run's baseline, and how tall the border box is. */
     val boxBottom: Double = 0.0,
     val boxHeight: Double = 0.0,
+    /** For a [box] run: whether the left and the right side of the box are on this line (#1466). */
+    val boxLeft: Boolean = true,
+    val boxRight: Boolean = true,
+    /** The sides of the boxes around the text that stand right before the run and right after it, outermost first (#1466). */
+    val opens: List<BoxSide> = emptyList(),
+    val closes: List<BoxSide> = emptyList(),
     /** Includes justified spaces, even when no glyph is painted for them. */
     val paintWidth: Double = glyphs.sumOf { it.advanceWidth } * fontSize / 1000.0,
     /** The pronunciation of the element the run's text belongs to (see [InlineRun.speech]). */

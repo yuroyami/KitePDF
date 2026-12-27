@@ -52,6 +52,41 @@ internal class InlineBox(
     fun within(containingWidth: Double): ComputedStyle = style.within(containingWidth)
 }
 
+/**
+ * An inline element that paints a background or a border, or takes room before and after its text:
+ * its left margin, border and padding come before its first character, and the right ones after its
+ * last, on whichever lines those are (CSS 2.1, 9.4.2 and 10.3.1; #1466). In an element whose direction
+ * is right to left the sides change places (8.6). It paints a box for each line that it is on, behind its text.
+ *
+ * One object for each part of an element between the blocks inside it, compared by identity.
+ */
+internal class InlineFrame(
+    val box: InlineBox,
+    /** The nearest such element around it, or null. */
+    val parent: InlineFrame?,
+    /** Where the text of the element stands (see [InlineRun.span]). */
+    val span: InlineSpan?,
+    /** The inline-block that the element is inside, or null. */
+    val inside: InlineBox?,
+    /** False for a part that goes on after a block inside the element (CSS 2.1, 9.2.1.1). */
+    val starts: Boolean = true,
+) {
+    /** False when the element goes on after a block inside it. */
+    var ends: Boolean = true
+
+    companion object {
+        /** Whether an inline element of [style] is one. */
+        fun of(style: ComputedStyle): Boolean = style.backgroundColor != null ||
+            style.marginLeftPt != 0.0 || style.marginRightPt != 0.0 ||
+            style.paddingLeftPt != 0.0 || style.paddingRightPt != 0.0 || style.paddingTopPt != 0.0 || style.paddingBottomPt != 0.0 ||
+            style.borderLeft.effective > 0.0 || style.borderRight.effective > 0.0 || style.borderTop.effective > 0.0 || style.borderBottom.effective > 0.0 ||
+            style.percents?.keys.orEmpty().any { it.startsWith("margin") || it.startsWith("padding") }
+    }
+}
+
+/** The margin, border and padding on one side of [owner], an [InlineBox] or an [InlineFrame], [width] wide with its [margin]. */
+internal class BoxSide(val owner: Any, val left: Boolean, val width: Double, val margin: Double)
+
 /** The room before the box's text: its left margin, border and padding. */
 internal val ComputedStyle.boxBefore: Double get() = marginLeftPt + borderLeft.effective + paddingLeftPt
 
@@ -149,10 +184,12 @@ internal data class InlineRun(
      * and vertical text sets their text side by side in one em (CSS Writing Modes 3, 9.1, #508).
      */
     val combineGroup: Int = -1,
-    /** Inline box background, including the nearest painted inline ancestor. */
+    /** The background of a first line of its own style, where the element's [frame] paints another. */
     val backgroundColor: CssColor? = null,
     /** The inline-block this run's text is inside, which lays out as one unit on its line, or null (#840). */
     val box: InlineBox? = null,
+    /** The nearest inline element around the text that paints a box or takes room beside it, or null (#1466). */
+    val frame: InlineFrame? = null,
     /** The pronunciation of the element this run's text belongs to, or null (#39). */
     val speech: SpeechHint? = null,
     /**

@@ -154,6 +154,7 @@ of single platforms, such as `kitepdf-iosarm64`, are gone. The `-jvm` and `-andr
 - A book takes the CSS properties `translate`, `rotate` and `scale`.
 - A drawing in a Kindle book keeps its shape, its opacity and its size in `em` (#1442).
 - A float or an absolute box after a line break stands on the line after it, also with no text before the break (#1465).
+- The margin, border and padding of an inline element, such as a label or a key, take room in its line, and its border paints (#1466).
 - SVG text takes the font sizes `small`, `larger` and so on, and a `tspan` is anchored by its own `direction`.
 - `clip-path` of an SVG takes `circle()`, `ellipse()`, `inset()`, `polygon()`, `path()` and a box (#1464).
 - Text after a `<` that nobody escaped, as in `x<5` or `I <3 you`, is no longer lost in an EPUB, an HTML page or

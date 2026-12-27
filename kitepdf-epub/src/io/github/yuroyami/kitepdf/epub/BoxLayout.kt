@@ -929,8 +929,8 @@ internal class BoxLayout(
         for (a in asides) {
             val line = lines[a.line.coerceAtMost(lines.lastIndex)]
             val readAt = readingPlace(a, line)
-            val x = xInLine(line, a.at, contentLeft, contentW, rtl, blocksAt)
-            val readX = if (readAt == a.at) x else xInLine(line, readAt, contentLeft, contentW, rtl, blocksAt)
+            val x = xInLine(line, a.at, a.frame, contentLeft, contentW, rtl, blocksAt)
+            val readX = if (readAt == a.at) x else xInLine(line, readAt, a.frame, contentLeft, contentW, rtl, blocksAt)
             line.asides = line.asides + LineAside(a.box, readX, a.before, a.after, leads = a.at == 0)
             if (a.box.style.cssFloat != CssFloat.NONE) continue
             // The static position of an absolute box: in the text for an inline one, below the text before it for a block (CSS 2.1, 10.3.7).
@@ -940,7 +940,7 @@ internal class BoxLayout(
                 queueAbs(a.box, box, if (rtl) contentLeft else at, if (rtl) at else contentLeft + contentW, y, rtl)
             } else if (a.box.style.fromLine) {
                 val at = when {
-                    a.box.spaceBefore && a.at > line.sourceStart -> afterSpace(line, a.at, x, rtl, blocksAt)
+                    a.box.spaceBefore && a.at > line.sourceStart -> afterSpace(line, a.at, a.frame, x, rtl, blocksAt)
                     holdsNothing(line) -> startOfEmptyLine(box.style, endAlign(box.style, line, lines.last()), contentLeft, contentW, line.yTop, line.yTop + line.height, line === lines.first())
                     else -> x
                 }
@@ -985,10 +985,12 @@ internal class BoxLayout(
      * Where the white space of [line] that starts at [x], before the place [at] in its text, ends: at what comes
      * after it. With nothing there the space ends the line and collapses (CSS Text 3, 4.1.2; #1428).
      */
-    private fun afterSpace(line: PositionedLine, at: Int, x: Double, rtl: Boolean, blocksAt: Map<BlockBox, Int>): Double {
+    private fun afterSpace(line: PositionedLine, at: Int, frame: InlineFrame?, x: Double, rtl: Boolean, blocksAt: Map<BlockBox, Int>): Double {
         val after = ArrayList<Double>()
         fun add(left: Double, right: Double) { if (if (rtl) right <= x else left >= x) after += if (rtl) right else left }
-        for (run in line.runs) if (!run.isAnnotation && run.sources?.any { it >= at } == true) add(run.x, run.x + run.paintWidth)
+        for (run in line.runs) if (!run.isAnnotation && run.sources?.any { it >= at } == true) {
+            add(run.x - room(run.opens, frame, inside = false), run.x + run.paintWidth + room(run.closes, frame, inside = false))
+        }
         for (im in line.images) if (im.source >= at) add(im.x, im.x + im.width)
         for (b in line.blocks) if ((blocksAt[b] ?: -1) >= at) add(b.x, b.x + b.borderBoxWidth)
         return (if (rtl) after.maxOrNull() else after.minOrNull()) ?: x
@@ -1007,7 +1009,7 @@ internal class BoxLayout(
     }
 
     /** A float or an absolute box among the runs of a text block, and where it stands in the block's text, in code points. */
-    private class Aside(val box: LayoutBox, val at: Int) {
+    private class Aside(val box: LayoutBox, val at: Int, val frame: InlineFrame?) {
         /** The float laid out, until its line gives it its place; null for an absolute box. */
         var float: LaidFloat? = null
         /** The index of the token it comes before, or that its word becomes, from [tokenize]. */
@@ -1031,7 +1033,7 @@ internal class BoxLayout(
         val out = ArrayList<Aside>()
         var at = 0
         for (run in runs) {
-            run.aside?.let { out += Aside(it, at) }
+            run.aside?.let { out += Aside(it, at, run.frame) }
             at += codePointCount(run.text)
         }
         return out
@@ -1091,18 +1093,31 @@ internal class BoxLayout(
     private fun trailingClear(runs: List<InlineRun>): CssClear? =
         runs.lastOrNull { it.aside == null }?.takeIf { it.hardBreak && it.clear != CssClear.NONE }?.clear
 
-    /** The x of the place [at] in the text of [line]: after the text before it, else where the line starts. */
-    private fun xInLine(line: PositionedLine, at: Int, contentLeft: Double, contentW: Double, rtl: Boolean, blocksAt: Map<BlockBox, Int>): Double {
+    /** The room of those of [sides] whose element [frame] is [inside], or not. */
+    private fun room(sides: List<BoxSide>, frame: InlineFrame?, inside: Boolean): Double =
+        if (sides.isEmpty()) 0.0 else sides.sumOf { s -> if (generateSequence(frame) { it.parent }.any { it === s.owner } == inside) s.width else 0.0 }
+
+    /**
+     * The x of the place [at] in the text of [line]: after the text before it, else where the line starts. A
+     * place in the element [frame] is inside the sides of it and of those around it, and outside of others (#1466).
+     */
+    private fun xInLine(line: PositionedLine, at: Int, frame: InlineFrame?, contentLeft: Double, contentW: Double, rtl: Boolean, blocksAt: Map<BlockBox, Int>): Double {
         var x: Double? = null
+        // The sides that start at the text after the place, with the place inside them.
+        var into = 0.0
         for (run in line.runs) {
             if (run.isAnnotation) continue
             val sources = run.sources ?: continue
+            if (sources.any { it >= 0 } && sources.minOf { if (it < 0) Int.MAX_VALUE else it } == at) into = room(if (rtl) run.closes else run.opens, frame, inside = true)
             var pen = run.x
             for ((k, g) in run.glyphs.withIndex()) {
                 val width = g.advanceWidth * run.fontSize / 1000.0
                 if ((sources.getOrNull(k) ?: -1) in 0 until at) x = if (rtl) minOf(x ?: pen, pen) else maxOf(x ?: (pen + width), pen + width)
                 pen += width
             }
+            // Past the sides that end with the text before the place.
+            val end = if (rtl) run.x else run.x + run.paintWidth
+            if (x != null && x == (if (rtl) end else pen) && sources.none { it >= at }) x = if (rtl) end - room(run.opens, frame, inside = false) else end + room(run.closes, frame, inside = false)
         }
         for (im in line.images) if (im.source in 0 until at) {
             x = if (rtl) minOf(x ?: im.x, im.x) else maxOf(x ?: (im.x + im.width), im.x + im.width)
@@ -1110,13 +1125,13 @@ internal class BoxLayout(
         for (b in line.blocks) if ((blocksAt[b] ?: -1) in 0 until at) {
             x = if (rtl) minOf(x ?: b.x, b.x) else maxOf(x ?: b.x, b.x + b.borderBoxWidth)
         }
-        if (x != null) return x
+        if (x != null) return if (rtl) x - into else x + into
         // Before everything on the line. The marker of a list item is none of its text.
         val texts = line.runs.filter { !it.isAnnotation && it.sources != null }
         val starts = if (rtl) {
-            texts.map { it.x + it.paintWidth } + line.images.map { it.x + it.width } + line.blocks.map { it.x + it.borderBoxWidth }
+            texts.map { it.x + it.paintWidth + room(it.closes, frame, inside = false) } + line.images.map { it.x + it.width } + line.blocks.map { it.x + it.borderBoxWidth }
         } else {
-            texts.map { it.x } + line.images.map { it.x } + line.blocks.map { it.x }
+            texts.map { it.x - room(it.opens, frame, inside = false) } + line.images.map { it.x } + line.blocks.map { it.x }
         }
         return (if (rtl) starts.maxOrNull() else starts.minOrNull()) ?: if (rtl) contentLeft + contentW else contentLeft
     }
@@ -2578,9 +2593,13 @@ internal class BoxLayout(
         fun add(width: Double) { line += lead + space + width; space = 0.0 }
         // The text between two things that are no text, measured as it will be set: in its faces, joined, kerned and spaced.
         val text = ArrayList<InlineRun>()
+        val sides = frameSides(runs)
+        // The places of its first and its last run among [runs].
+        var from = 0
+        var to = 0
         fun measureText() {
             if (text.isEmpty()) return
-            for (tok in tokenize(text, unhyphenated, contentW = room)) when (tok) {
+            for (tok in tokenize(text, unhyphenated, contentW = room, sides = { f, start -> sides[f]?.let { (if (start) it.first else it.last) in from..to } ?: false })) when (tok) {
                 is Token.Break -> endLine()
                 is Token.PageStart -> {}
                 is Token.Space -> space += tok.width
@@ -2594,7 +2613,7 @@ internal class BoxLayout(
             }
             text.clear()
         }
-        for (run in runs) {
+        for ((r, run) in runs.withIndex()) {
             val aside = run.aside
             if (aside != null) {
                 if (aside.style.cssFloat != CssFloat.NONE) floats = floats.beside(measureOuter(aside).plus(SHRINK_SLACK))
@@ -2602,12 +2621,17 @@ internal class BoxLayout(
             }
             // An inline-block that holds blocks is one unit as wide as its content and its sides (#840).
             val block = run.block
+            fun sidesAt(r: Int): Double = sides.entries.sumOf { (f, at) ->
+                val s = f.box.within(boxContainingWidth(room))
+                val rtl = s.direction == Direction.RTL
+                (if (f.starts && at.first == r) (if (rtl) s.boxAfter else s.boxBefore) else 0.0) + if (f.ends && at.last == r) (if (rtl) s.boxBefore else s.boxAfter) else 0.0
+            }
             when {
                 run.picture != null -> {
                     measureText()
                     val box = run.picture
                     val m = inlinePicture(box, room, Double.MAX_VALUE, run.fontSizePt, withoutShares(box.style)) ?: continue
-                    val w = box.borderBoxWidth + m.marginLeft + m.marginRight
+                    val w = box.borderBoxWidth + m.marginLeft + m.marginRight + sidesAt(r)
                     add(w)
                     // A share of a width that is not known yet counts as nothing for the least width (CSS Sizing 3, 5.2.1).
                     if (box.style.percents?.let { "width" in it || "max-width" in it } != true) maxPicture = maxOf(maxPicture, w + lead)
@@ -2615,21 +2639,21 @@ internal class BoxLayout(
                 }
                 run.math != null -> {
                     measureText()
-                    val w = MathLayout(run.family, run.fontSizePt).layout(run.math).width
+                    val w = MathLayout(run.family, run.fontSizePt).layout(run.math).width + sidesAt(r)
                     add(w)
                     maxWord = maxOf(maxWord, w + lead)
                     lead = 0.0
                 }
                 block != null -> {
                     measureText()
-                    val sides = horizontalInsets(block) + horizontalMargins(block)
+                    val around = horizontalInsets(block) + horizontalMargins(block) + sidesAt(r)
                     val needs = block.style.widthPt?.let { Needs(it, it, it) } ?: measureContent(block)
-                    add(needs.preferred + sides)
-                    maxWord = maxOf(maxWord, needs.hard + sides + lead)
-                    maxPicture = maxOf(maxPicture, needs.minimum + sides + lead)
+                    add(needs.preferred + around)
+                    maxWord = maxOf(maxWord, needs.hard + around + lead)
+                    maxPicture = maxOf(maxPicture, needs.minimum + around + lead)
                     lead = 0.0
                 }
-                else -> text += run
+                else -> { if (text.isEmpty()) from = r; to = r; text += run }
             }
         }
         measureText()
@@ -2905,6 +2929,7 @@ internal class BoxLayout(
         }
         val origins = originsOf(runs)
         val visualLines = bidiLines(cellLines, baseLevel) // logical → visual order (UAX #9)
+        for (line in visualLines) turnSides(line)
         val out = ArrayList<PositionedLine>(cellLines.size)
         visualLines.forEachIndexed { i, cells ->
             val lineHeight = boxed[i].height
@@ -2950,7 +2975,7 @@ internal class BoxLayout(
                 markerRun(marker, style.fontSizePt, contentLeft, contentLeft + contentW, rtl, markerColor)?.let(placed::add)
             }
             val blocks = ArrayList<Pair<Double, BlockBox>>()
-            placed.addAll(placeRuns(cells, xStart, extraPerSpace, contentW, boxes, images, maths, blocks))
+            placed.addAll(placeRuns(cells, xStart, extraPerSpace, contentW, boxes, style, images, maths, blocks))
             // An inline-block that holds blocks moves, with all it holds, to where its cell stands:
             // its baseline lifted as its vertical-align says (CSS 2.1, 10.8.1; #840).
             for ((x, b) in blocks) {
@@ -3326,6 +3351,11 @@ internal class BoxLayout(
         val backgroundColor: CssColor? = null,
         // The inline-block this cell is inside, which lays out as one unit (#840).
         val box: InlineBox? = null,
+        // The nearest inline element around the cell that paints a box or takes room beside its text (#1466).
+        val frame: InlineFrame? = null,
+        // The left and right sides of those elements and of the inline-block that stand before and
+        // after the cell, outermost first. The pads above count their widths.
+        var opens: List<BoxSide> = emptyList(), var closes: List<BoxSide> = emptyList(),
         // The inline element the cell belongs to, when it has a size or a place of its own (#1204, #1213).
         val span: InlineSpan? = null,
         // An inline-block that holds blocks (cp = U+FFFC), laid out as its own block formatting
@@ -3386,8 +3416,8 @@ internal class BoxLayout(
         }
         val head = shaped(0, point.inside)
         val tail = shaped(point.inside, parts.size)
-        head.first().padBefore = ligature.padBefore
-        tail.last().padAfter = ligature.padAfter
+        head.first().let { it.padBefore = ligature.padBefore; it.opens = ligature.opens }
+        tail.last().let { it.padAfter = ligature.padAfter; it.closes = ligature.closes }
         return (cells.subList(0, point.at) + head) to (tail + cells.subList(point.at + 1, cells.size))
     }
 
@@ -3528,7 +3558,7 @@ internal class BoxLayout(
             kernAfter1000 = spacing,
             rubyGroup = run.rubyGroup, rubyText = run.rubyText, rubyShown = run.rubyShown, href = run.href, speech = run.speech, ids = run.ids,
             element = run.element, text = text,
-            lineThrough = run.lineThrough, overline = run.overline, emphasis = run.emphasis, backgroundColor = run.backgroundColor, visible = run.visible, span = run.span, box = run.box,
+            lineThrough = run.lineThrough, overline = run.overline, emphasis = run.emphasis, backgroundColor = run.backgroundColor, visible = run.visible, span = run.span, box = run.box, frame = run.frame,
             level = level, src = src, combined = Combined(glyphs, f),
         )
     }
@@ -3542,6 +3572,8 @@ internal class BoxLayout(
         imageRoom: Double = Double.MAX_VALUE,
         pageStartOffset: Int? = null,
         asides: List<Aside> = emptyList(),
+        /** Whether the first or, for false, the last text of an inline element is among [runs], when they are not all of the block. */
+        sides: (InlineFrame, Boolean) -> Boolean = { _, _ -> true },
     ): List<Token> {
         val tokens = ArrayList<Token>()
         var word = ArrayList<Cell>()
@@ -3668,7 +3700,7 @@ internal class BoxLayout(
                     0xFFFC, inlineSize, run.fontSizePt, fontSpec(run.family, run.bold, run.italic),
                     run.ink, 0.0, null, visible = run.visible,
                     href = run.href, element = run.element, imageWidth = picture.drawWidth, imageHeight = picture.drawHeight, picture = picture, atom = metrics,
-                    imageAlt = run.imageAlt, span = run.span, box = run.box, level = levelsOfRun?.get(0) ?: 0, src = src,
+                    imageAlt = run.imageAlt, span = run.span, box = run.box, frame = run.frame, level = levelsOfRun?.get(0) ?: 0, src = src,
                 )
                 tokens.add(Token.Word(listOf(cell), inlineSize))
                 continue
@@ -3695,7 +3727,7 @@ internal class BoxLayout(
                         listOf(
                             Cell(
                                 0xFFFC, box.width, run.fontSizePt, fontSpec(run.family, run.bold, run.italic), run.ink, 0.0, null, visible = run.visible,
-                                href = run.href, speech = run.speech, ids = run.ids, element = run.element, math = box, mathText = run.math.readingText,
+                                href = run.href, speech = run.speech, ids = run.ids, element = run.element, frame = run.frame, math = box, mathText = run.math.readingText,
                                 level = levelsOfRun?.get(0) ?: 0, src = src,
                             ),
                         ),
@@ -3787,7 +3819,7 @@ internal class BoxLayout(
                     Cell(c, penAdvance1000(f, gid, c, orientation) * cellFs / 1000.0, cellFs, spec, run.ink, shift, run.underline, f, gid,
                         rubyGroup = run.rubyGroup, rubyText = run.rubyText, rubyShown = run.rubyShown, href = run.href, speech = run.speech, ids = run.ids,
                         element = run.element,
-                        lineThrough = run.lineThrough, overline = run.overline, emphasis = run.emphasis, backgroundColor = run.backgroundColor, visible = run.visible, span = run.span, box = run.box, level = level, src = src,
+                        lineThrough = run.lineThrough, overline = run.overline, emphasis = run.emphasis, backgroundColor = run.backgroundColor, visible = run.visible, span = run.span, box = run.box, frame = run.frame, level = level, src = src,
                         orientation = orientation)
                 } else {
                     // An upright letter of the generic font takes one em down the column (#508).
@@ -3796,7 +3828,7 @@ internal class BoxLayout(
                     Cell(c, advance, cellFs, spec, run.ink, shift, run.underline,
                         rubyGroup = run.rubyGroup, rubyText = run.rubyText, rubyShown = run.rubyShown, href = run.href, speech = run.speech, ids = run.ids,
                         element = run.element,
-                        lineThrough = run.lineThrough, overline = run.overline, emphasis = run.emphasis, backgroundColor = run.backgroundColor, visible = run.visible, span = run.span, box = run.box, level = level, src = src,
+                        lineThrough = run.lineThrough, overline = run.overline, emphasis = run.emphasis, backgroundColor = run.backgroundColor, visible = run.visible, span = run.span, box = run.box, frame = run.frame, level = level, src = src,
                         orientation = run.textOrientation)
                 }
                 // letter-spacing: added to every glyph advance, kept in sync
@@ -3826,7 +3858,7 @@ internal class BoxLayout(
                     cp, w + spacing, fs, spec, run.ink, shift, run.underline, face, face?.gidFor(' '.code) ?: -1,
                     rubyGroup = run.rubyGroup, rubyText = run.rubyText, rubyShown = run.rubyShown, href = run.href, speech = run.speech, ids = run.ids,
                     element = run.element,
-                    lineThrough = run.lineThrough, overline = run.overline, emphasis = run.emphasis, backgroundColor = run.backgroundColor, visible = run.visible, span = run.span, box = run.box, level = level, src = src,
+                    lineThrough = run.lineThrough, overline = run.overline, emphasis = run.emphasis, backgroundColor = run.backgroundColor, visible = run.visible, span = run.span, box = run.box, frame = run.frame, level = level, src = src,
                 )
             }
             var at = 0
@@ -3898,7 +3930,7 @@ internal class BoxLayout(
                         tokens.add(Token.Space(Cell(
                             ' '.code, spaceW, fs, spec, run.ink, shift, run.underline,
                             href = run.href, speech = run.speech, ids = run.ids, element = run.element,
-                            lineThrough = run.lineThrough, overline = run.overline, backgroundColor = run.backgroundColor, visible = run.visible, span = run.span, box = run.box, level = level,
+                            lineThrough = run.lineThrough, overline = run.overline, backgroundColor = run.backgroundColor, visible = run.visible, span = run.span, box = run.box, frame = run.frame, level = level,
                         ), tab))
                     }
                     // keep-all: CJK letters join the word like Latin ones. A break may still come
@@ -3945,7 +3977,7 @@ internal class BoxLayout(
             }
         }
         endWord()
-        padBoxes(tokens, contentW)
+        padBoxes(tokens, contentW, sides)
         if (pageStartOffset != null) {
             val source = runs.flatMap { codePointsOf(it.text).asList() }
             var offset = pageStartOffset
@@ -3967,15 +3999,54 @@ internal class BoxLayout(
     }
 
     /**
-     * Gives each inline-block's box its room (#840): its left margin, border and padding before its
-     * first cell, and after its last its right ones and what its text lacks of its `width` or
-     * `min-width`. Its words then measure what the box takes on the line. A percentage is of
-     * [containingWidth], the width of the block that holds the line (CSS 2.1, 10.2 and 10.3.9).
+     * The first and the last of [runs] that an inline element with sides has something on a line in (#1466).
+     * White space at its start or end does not count, as it may go away with the end of a line.
      */
-    private fun padBoxes(tokens: MutableList<Token>, containingWidth: Double) {
-        val first = LinkedHashMap<InlineBox, Cell>()
-        val last = HashMap<InlineBox, Cell>()
+    private fun frameSides(runs: List<InlineRun>): Map<InlineFrame, IntRange> {
+        if (runs.none { it.frame != null }) return emptyMap()
+        val out = HashMap<InlineFrame, IntRange>()
+        for ((r, run) in runs.withIndex()) {
+            if (run.aside != null || run.hardBreak || run.text.all { it.code < 0x80 && it.isWhitespace() }) continue
+            var f = run.frame
+            while (f != null) { out[f] = (out[f]?.first ?: r)..r; f = f.parent }
+        }
+        return out
+    }
+
+    /** What an [InlineBox] or an [InlineFrame] is as a box. */
+    private fun boxOf(owner: Any): InlineBox = if (owner is InlineFrame) owner.box else owner as InlineBox
+
+    /** The inline-block and the inline elements with sides that [c] is in, outermost first. */
+    private fun ownersOf(c: Cell): List<Any> {
+        if (c.frame == null) return if (c.box == null) emptyList() else listOf(c.box)
+        val out = ArrayList<Any>()
+        var f = c.frame
+        var box = c.box
+        while (f != null) {
+            if (box != null && f.inside !== box) { out += box; box = null }
+            out += f
+            f = f.parent
+        }
+        if (box != null) out += box
+        return out.asReversed()
+    }
+
+    /**
+     * Gives each inline-block (#840) and each inline element its room (#1466): the margin, border and
+     * padding of its start side before its first cell, and those of its end side after its last. The end of an inline-block
+     * has what its text lacks of its `width` or `min-width` too. The words then measure what the boxes
+     * take on the line. A percentage is of [containingWidth], the width of the block that holds the
+     * line (CSS 2.1, 10.2 and 10.3.9). [sides] says which sides of an inline element are in [tokens].
+     *
+     * A space at the start or the end of the element is outside its sides, because it goes away at the
+     * end of a line. The text and the box stand where they would with the space inside.
+     */
+    private fun padBoxes(tokens: MutableList<Token>, containingWidth: Double, sides: (InlineFrame, Boolean) -> Boolean) {
+        class Reach(val first: Cell, var last: Cell)
+        val reach = LinkedHashMap<Any, Reach>()
         val content = HashMap<InlineBox, Double>()
+        var known: Cell? = null
+        var owners = emptyList<Any>()
         for (t in tokens) {
             val cells = when (t) {
                 is Token.Word -> t.cells
@@ -3983,26 +4054,67 @@ internal class BoxLayout(
                 is Token.Break, is Token.PageStart -> emptyList()
             }
             for (c in cells) {
-                val b = c.box ?: continue
-                first.getOrPut(b) { c }
-                last[b] = c
-                content[b] = (content[b] ?: 0.0) + c.width + c.padBefore + c.padAfter
+                if (c.box == null && c.frame == null) continue
+                c.box?.let { content[it] = (content[it] ?: 0.0) + c.width + c.padBefore + c.padAfter }
+                if (t is Token.Space) continue
+                if (known == null || known.box !== c.box || known.frame !== c.frame) { owners = ownersOf(c); known = c }
+                for (o in owners) reach.getOrPut(o) { Reach(c, c) }.last = c
             }
         }
-        if (first.isEmpty()) return
-        for ((b, c) in first) {
-            val s = b.within(boxContainingWidth(containingWidth))
-            c.padBefore += s.boxBefore
-            val text = content.getValue(b)
-            val extra = maxOf(0.0, (s.widthPt ?: 0.0) - text, (s.minWidthPt ?: 0.0) - text)
-            last.getValue(b).padAfter += extra + s.boxAfter
+        if (reach.isEmpty()) return
+        val width = boxContainingWidth(containingWidth)
+        fun side(o: Any, s: ComputedStyle, left: Boolean, more: Double) =
+            BoxSide(o, left, (if (left) s.boxBefore else s.boxAfter) + more, if (left) s.marginLeftPt else s.marginRightPt)
+        // The width of an inline-block counts the sides of the elements in it, so they come first.
+        for ((o, r) in reach.entries.sortedBy { it.key is InlineBox }) {
+            val s = boxOf(o).within(width)
+            val rtl = s.direction == Direction.RTL
+            val more = if (o !is InlineBox) 0.0 else content.getValue(o).let { maxOf(0.0, (s.widthPt ?: 0.0) - it, (s.minWidthPt ?: 0.0) - it) }
+            val start = if (o is InlineFrame && !(o.starts && sides(o, true))) null else side(o, s, !rtl, 0.0)
+            val end = if (o is InlineFrame && !(o.ends && sides(o, false))) null else side(o, s, rtl, more)
+            if (start != null) { r.first.opens += start; r.first.padBefore += start.width }
+            if (end != null) { r.last.closes += end; r.last.padAfter += end.width }
+            if (o is InlineFrame && o.inside != null) content[o.inside] = (content[o.inside] ?: 0.0) + (start?.width ?: 0.0) + (end?.width ?: 0.0)
         }
+        for (o in reach.values) { o.first.opens = outermostFirst(o.first, o.first.opens); o.last.closes = outermostFirst(o.last, o.last.closes) }
         for (i in tokens.indices) {
             val t = tokens[i]
-            if (t is Token.Word && t.cells.any { it.box != null }) {
+            if (t is Token.Word && t.cells.any { it.box != null || it.frame != null }) {
                 tokens[i] = Token.Word(t.cells, t.cells.sumOf { it.width + it.padBefore + it.padAfter }, t.breaks, t.overflowWrap, t.breakAll, t.lineBreak, t.language)
             }
         }
+    }
+
+    private fun outermostFirst(c: Cell, sides: List<BoxSide>): List<BoxSide> {
+        if (sides.size < 2) return sides
+        val owners = ownersOf(c)
+        return sides.sortedBy { s -> owners.indexOfFirst { it === s.owner } }
+    }
+
+    /**
+     * Moves the sides of the boxes on [line], whose cells are in the order that they stand in, to the
+     * ends of their boxes there: the left side to the leftmost cell of the box and the right side to
+     * the rightmost one. Only text that runs from right to left, or a box of that direction, has them elsewhere.
+     */
+    private fun turnSides(line: List<Cell>) {
+        if (line.none { it.opens.isNotEmpty() || it.closes.isNotEmpty() }) return
+        if (line.all { c -> c.level == 0 && c.opens.all { it.left } && c.closes.none { it.left } }) return
+        val sides = ArrayList<BoxSide>()
+        for (c in line) {
+            c.padBefore -= c.opens.sumOf { it.width }
+            c.padAfter -= c.closes.sumOf { it.width }
+            sides += c.opens
+            sides += c.closes
+            c.opens = emptyList()
+            c.closes = emptyList()
+        }
+        val owners = line.map(::ownersOf)
+        for (s in sides) {
+            fun holds(k: Int) = !(isGap(line[k].cp) && line[k].src < 0) && owners[k].any { it === s.owner }
+            if (s.left) line[line.indices.first(::holds)].let { it.opens += s; it.padBefore += s.width }
+            else line[line.indices.last(::holds)].let { it.closes += s; it.padAfter += s.width }
+        }
+        for (c in line) { c.opens = outermostFirst(c, c.opens); c.closes = outermostFirst(c, c.closes) }
     }
 
     /**
@@ -4044,7 +4156,7 @@ internal class BoxLayout(
 
     /** Cells that GSUB may join: a ligature never spans a change of paint, link or ruby group. */
     private fun shapesWith(a: Cell, b: Cell): Boolean =
-        samePaint(a, b) && a.href == b.href && a.speech === b.speech && a.ids === b.ids && a.rubyGroup == b.rubyGroup
+        samePaint(a, b) && a.frame === b.frame && a.href == b.href && a.speech === b.speech && a.ids === b.ids && a.rubyGroup == b.rubyGroup
 
     /**
      * Appends the cells of the shaped [glyphs] of [run] to [out]. A glyph that still stands for
@@ -4095,7 +4207,7 @@ internal class BoxLayout(
             base.spec, base.color, base.shift, base.underline, face, gid, kernAfter1000 = spacing,
             rubyGroup = base.rubyGroup, rubyText = base.rubyText, rubyShown = base.rubyShown, href = base.href, speech = base.speech, ids = base.ids,
             element = base.element,
-            lineThrough = base.lineThrough, overline = base.overline, emphasis = base.emphasis, backgroundColor = base.backgroundColor, visible = base.visible, span = base.span, box = base.box, level = base.level,
+            lineThrough = base.lineThrough, overline = base.overline, emphasis = base.emphasis, backgroundColor = base.backgroundColor, visible = base.visible, span = base.span, box = base.box, frame = base.frame, level = base.level,
             orientation = base.orientation,
         )
     }
@@ -4382,7 +4494,7 @@ internal class BoxLayout(
         return Cell(
             '-'.code, hyphenWidth(c), c.fontSize, c.spec, c.color, c.shift, c.underline, face, face?.gidFor('-'.code) ?: -1,
             href = c.href, speech = c.speech, ids = c.ids, element = c.element,
-            lineThrough = c.lineThrough, overline = c.overline, emphasis = c.emphasis, backgroundColor = c.backgroundColor, visible = c.visible, span = c.span, box = c.box, level = c.level, orientation = c.orientation,
+            lineThrough = c.lineThrough, overline = c.overline, emphasis = c.emphasis, backgroundColor = c.backgroundColor, visible = c.visible, span = c.span, box = c.box, frame = c.frame, level = c.level, orientation = c.orientation,
         )
     }
 
@@ -4606,7 +4718,7 @@ internal class BoxLayout(
         val atom = atomOf(block, contentW)
         return Cell(
             0xFFFC, block.borderBoxWidth + margins, inline.fontSizePt, fontSpec(inline.family, inline.bold, inline.italic), inline.ink, 0.0, null,
-            href = inline.href, element = inline.element, block = block, atom = atom, level = level, src = src,
+            href = inline.href, element = inline.element, frame = inline.frame, block = block, atom = atom, level = level, src = src,
         )
     }
 
@@ -4657,38 +4769,92 @@ internal class BoxLayout(
     }
 
     /**
-     * The box of each inline-block on the line (#840), first in [out] so it paints behind its text:
-     * from its first cell to its last, without its margins, each cell placed as [placeRuns] places it.
+     * The box of each inline-block (#840) and of each inline element that has one (#1466) on the
+     * line, the outer ones first, before the text in [out], so that they paint behind it: from its first cell to its last,
+     * without its margins, each cell placed as [placeRuns] places it.
      */
     private fun boxRuns(
-        cells: List<Cell>, xStart: Double, extraPerSpace: Double, containingWidth: Double, boxes: Map<Any, BoxMetrics>, out: MutableList<PlacedRun>,
+        cells: List<Cell>, xStart: Double, extraPerSpace: Double, containingWidth: Double, boxes: Map<Any, BoxMetrics>, blockStyle: ComputedStyle,
+        out: MutableList<PlacedRun>,
     ) {
-        if (cells.none { it.box != null }) return
-        fun advance(c: Cell): Double =
-            if (isGap(c.cp)) c.width + if (isWordSeparator(c.cp)) extraPerSpace else 0.0 else c.padBefore + c.width + c.padAfter
+        if (cells.none { it.box != null || it.frame != null }) return
+        class Reach(val owner: Any, val depth: Int, var left: Double) {
+            var right = left
+            var hasLeft = false
+            var hasRight = false
+            /** A cell of the element's own text, else any in it. */
+            var cell: Cell? = null
+        }
+        var last = cells.size - 1
+        while (last >= 0 && isGap(cells[last].cp) && cells[last].closes.isEmpty()) last--
+        // Text of two directions can divide the box of an element, so that other text stands in it.
+        val open = LinkedHashMap<Any, Reach>()
+        val met = ArrayList<Reach>()
         var x = xStart
-        var k = 0
-        while (k < cells.size) {
+        for (k in 0..last) {
             val c = cells[k]
-            val b = c.box
-            val start = x
-            x += advance(c)
-            k++
-            if (b == null) continue
-            while (k < cells.size && cells[k].box === b) x += advance(cells[k++])
-            val sides = b.within(boxContainingWidth(containingWidth))
-            val left = start + sides.marginLeftPt
-            val right = x - sides.marginRightPt
-            if (right > left) {
+            val end = x + c.padBefore + c.width + c.padAfter + if (isWordSeparator(c.cp)) extraPerSpace else 0.0
+            val owners = ownersOf(c)
+            if (open.isNotEmpty()) open.keys.retainAll { o -> owners.any { it === o } }
+            for ((depth, o) in owners.withIndex()) {
+                val r = open.getOrPut(o) { Reach(o, depth, x).also(met::add) }
+                // The sides of the boxes around this one stand outside it.
+                fun edge(sides: List<BoxSide>): Double {
+                    var room = 0.0
+                    for (s in sides) if (s.owner === o) return room + s.margin else room += s.width
+                    return room
+                }
+                if (r.right == r.left && !r.hasLeft) r.left = x + if (c.opens.any { s -> owners.indexOfFirst { it === s.owner } <= depth }) edge(outer(c.opens, owners, depth)) else 0.0
+                if (c.opens.any { it.owner === o }) r.hasLeft = true
+                r.right = end - if (c.closes.isEmpty()) 0.0 else edge(outer(c.closes, owners, depth))
+                if (c.closes.any { it.owner === o }) r.hasRight = true
+                if (r.cell == null || o is InlineFrame && r.cell?.span !== o.span && c.span === o.span) r.cell = c
+            }
+            x = end
+        }
+        for (r in met.sortedBy { it.depth }) {
+            val c = r.cell ?: continue
+            if (r.right <= r.left) continue
+            val b = boxOf(r.owner)
+            if (r.owner is InlineBox) {
                 // The border box around the box's own line, from its metrics.
                 val m = boxes.getValue(b)
                 out.add(PlacedRun(
-                    emptyList(), left, c.fontSize, c.spec, c.color.color, m.raise, null, backgroundColor = b.background, paintWidth = right - left, box = b,
-                    boxBottom = -m.below, boxHeight = m.above + m.below,
+                    emptyList(), r.left, c.fontSize, c.spec, c.color.color, m.raise, null, backgroundColor = b.background, paintWidth = r.right - r.left, box = b,
+                    boxBottom = -m.below, boxHeight = m.above + m.below, boxLeft = r.hasLeft, boxRight = r.hasRight,
                 ))
+                continue
             }
+            val frame = r.owner as InlineFrame
+            val s = b.within(boxContainingWidth(containingWidth))
+            if (s.backgroundColor == null && listOf(s.borderTop, s.borderRight, s.borderBottom, s.borderLeft).all { it.effective <= 0.0 }) continue
+            // The text of the element says where its baseline is. A picture or an inline-block says nothing of it.
+            val shift = if (c.span === frame.span && c.picture == null && c.math == null && c.block == null) c.shift else {
+                raiseOf(frame.span, frame.inside?.style ?: blockStyle) + (frame.inside?.let { boxes[it]?.raise } ?: 0.0) + offsetOf(frame.span, containingWidth).second
+            }
+            // The height of the content area is that of the font, whatever the line height is (CSS 2.1, 10.6.1).
+            var above = ascentOf(s)
+            var below = descentOf(s)
+            if (vertical) {
+                val half = (above + below) / 2
+                above = half + UPRIGHT_CENTER * s.fontSizePt
+                below = 2 * half - above
+            }
+            val over = s.paddingTopPt + s.borderTop.effective
+            val under = s.paddingBottomPt + s.borderBottom.effective
+            val turned = s.flow == WritingMode.VERTICAL_LR
+            above += if (turned) under else over
+            below += if (turned) over else under
+            out.add(PlacedRun(
+                emptyList(), r.left + offsetOf(frame.span, containingWidth).first, c.fontSize, c.spec, c.color.color, shift, null,
+                backgroundColor = b.background, paintWidth = r.right - r.left, box = b,
+                boxBottom = -below, boxHeight = above + below, boxLeft = r.hasLeft, boxRight = r.hasRight,
+            ))
         }
     }
+
+    /** Those of [sides] that belong to the boxes of [owners] down to [depth]. */
+    private fun outer(sides: List<BoxSide>, owners: List<Any>, depth: Int): List<BoxSide> = sides.filter { s -> owners.indexOfFirst { it === s.owner } in 0..depth }
 
     private fun placeRuns(
         cells: List<Cell>,
@@ -4698,13 +4864,15 @@ internal class BoxLayout(
         containingWidth: Double,
         /** Where each inline-block on the line sits, from [boxMetrics] (#840). */
         boxes: Map<Any, BoxMetrics>,
+        /** The style of the block that holds the line. */
+        blockStyle: ComputedStyle,
         imageSink: MutableList<PlacedImage>? = null,
         mathSink: MutableList<PlacedMath>? = null,
         /** Each inline-block that holds blocks, with where its margin box starts on the line (#840). */
         blockSink: MutableList<Pair<Double, BlockBox>>? = null,
     ): List<PlacedRun> {
         val out = ArrayList<PlacedRun>()
-        boxRuns(cells, xStart, extraPerSpace, containingWidth, boxes, out)
+        boxRuns(cells, xStart, extraPerSpace, containingWidth, boxes, blockStyle, out)
         var x = xStart
         var i = 0
         // Ruby envelope tracking: a group's overlay is centered over
@@ -4730,12 +4898,12 @@ internal class BoxLayout(
                 val width = c.width + if (isWordSeparator(c.cp)) extraPerSpace else 0.0
                 if (c.underline != null || c.lineThrough != null || c.overline != null || c.backgroundColor != null) {
                     out.add(PlacedRun(
-                        emptyList(), x + offsetOf(c.span, containingWidth).first, c.fontSize, c.spec, c.color.color, c.shift, c.underline, alpha = c.color.alpha,
+                        emptyList(), x + c.padBefore + offsetOf(c.span, containingWidth).first, c.fontSize, c.spec, c.color.color, c.shift, c.underline, alpha = c.color.alpha,
                         lineThrough = c.lineThrough, overline = c.overline, backgroundColor = c.backgroundColor, visible = c.visible, paintWidth = width, element = c.element,
                     ))
                 }
                 spaces++; spacesWidth += width
-                x += width; i++; continue
+                x += c.padBefore + width + c.padAfter; i++; continue
             }
             // An inline-block that holds blocks: its own boxes paint it, once the line moves it here (#840).
             val block = c.block
@@ -4820,7 +4988,8 @@ internal class BoxLayout(
             // An image cell always ends a text run, even when glued to a word (#99).
             while (i < cells.size && !isGap(cells[i].cp) && !cells[i].isImage && cells[i].math == null && cells[i].combined == null && cells[i].rubyGroup == c.rubyGroup &&
                 cells[i].href == c.href && cells[i].speech === c.speech && cells[i].ids === c.ids && cells[i].element === c.element &&
-                samePaint(cells[i], c) && cells[i].orientation == c.orientation && !cutBefore(i)
+                samePaint(cells[i], c) && cells[i].orientation == c.orientation && !cutBefore(i) &&
+                (glyphs.isEmpty() || cells[i].opens.isEmpty() && cells[i - 1].closes.isEmpty())
             ) {
                 glyphs.add(glyphFor(cells[i]))
                 sources.add(cells[i].src)
@@ -4835,8 +5004,8 @@ internal class BoxLayout(
                 glyphs, startX, fs, spec, col.color, sh, ul, alpha = col.alpha,
                 hasOutlines = face != null, unitsPerEm = face?.unitsPerEm ?: 1000,
                 href = c.href, speech = c.speech, ids = c.ids, lineThrough = c.lineThrough, overline = c.overline, backgroundColor = c.backgroundColor, visible = c.visible,
-                paintWidth = x + dx - startX, element = c.element, spacesBefore = spaces, spacesWidth = spacesWidth,
-                orientation = c.orientation, sources = sources.toIntArray(),
+                paintWidth = x + dx - startX - cells[i - 1].closes.sumOf { it.width }, element = c.element, spacesBefore = spaces, spacesWidth = spacesWidth,
+                orientation = c.orientation, sources = sources.toIntArray(), opens = c.opens, closes = cells[i - 1].closes,
             ))
             out.addAll(marks)
             spaces = 0; spacesWidth = 0.0

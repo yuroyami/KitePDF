@@ -74,13 +74,14 @@ class InlineDecorationTest {
     fun mark_background_covers_nested_text_and_interior_spaces_before_glyphs() {
         val calls = render("<p>plain <mark>one <em>two</em></mark> after <span style='background-color:#00ff00'>green</span></p>")
         val fills = calls.filterIsInstance<RecordingCanvas.Call.Fill>()
-        assertEquals(3, fills.count { it.color == yellow }, "mark covers two words and their interior space")
         assertEquals(1, fills.count { it.color == green })
         assertTrue(calls.indexOfLast { it is RecordingCanvas.Call.Fill } < calls.indexOfFirst { it is RecordingCanvas.Call.Glyphs })
-        val marked = fills.filter { it.color == yellow }.sortedBy { it.ctm.e }
-        for ((left, right) in marked.zipWithNext()) {
-            assertEquals(left.ctm.e + fillWidth(left), right.ctm.e, 1e-9, "highlight has no gaps")
-        }
+        // One box from the first word to the last covers the space between them (#1466).
+        val marked = fills.single { it.color == yellow }
+        val words = calls.filterIsInstance<RecordingCanvas.Call.Glyphs>().associateBy { c -> c.glyphs.joinToString("") { it.text } }
+        val two = words.getValue("two")
+        assertEquals(words.getValue("one").textToDevice.e, marked.ctm.e, 1e-9)
+        assertEquals(two.textToDevice.e + two.glyphs.sumOf { it.advanceWidth } * two.fontSize / 1000.0, marked.ctm.e + fillWidth(marked), 1e-9)
     }
 
     @Test
