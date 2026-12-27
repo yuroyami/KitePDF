@@ -19,6 +19,17 @@ class OpenTypeSubsetterTest {
     }
 
     @Test
+    fun a_font_without_outlines_gives_empty_glyphs() {
+        val font = TrueTypeFont.parse(TestSfnt.bitmaps())
+        for (bytes in listOf(OpenTypeSubsetter.subset(font, setOf(1), mapOf(0x1F600 to 1)).fontBytes, TrueTypeSubsetter.subset(font, setOf(1)).fontBytes)) {
+            val cut = TrueTypeFont.parse(bytes)
+            assertEquals(2, cut.numGlyphs)
+            assertEquals(500, cut.advanceWidth(1))
+            assertEquals(null, cut.outlinePath(1))
+        }
+    }
+
+    @Test
     fun keeps_the_shape_the_advance_and_the_character_of_each_glyph() {
         val font = source()
         val codes = listOf('C'.code, 'z'.code, 0x1F600).associateWith { font.glyphIdForCodePoint(it) }

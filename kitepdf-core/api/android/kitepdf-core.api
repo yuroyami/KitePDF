@@ -1956,7 +1956,7 @@ public final class io/github/yuroyami/kitepdf/core/font/TtfCMap$Companion {
 	public final fun parse (Lio/github/yuroyami/kitepdf/core/font/TtfReader;Lio/github/yuroyami/kitepdf/core/font/Table;)Lio/github/yuroyami/kitepdf/core/font/TtfCMap;
 }
 
-public final class io/github/yuroyami/kitepdf/core/font/TtfFormatException : java/lang/RuntimeException {
+public final class io/github/yuroyami/kitepdf/core/font/TtfFormatException : io/github/yuroyami/kitepdf/core/KiteFormatException {
 	public fun <init> (Ljava/lang/String;)V
 }
 

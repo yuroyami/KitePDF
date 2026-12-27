@@ -1693,7 +1693,7 @@ internal class BoxLayout(
     private fun shareBase(item: FlexItem, contentW: Double, open: Boolean): HeightBase {
         val s = heightBase.resolve(item.box.style, contentW)
         val basis = item.flex.basis
-        if (open && s.heightPt == null && !(basis is FlexBasis.Length && basis.pt > 0.0)) return HeightBase.AUTO
+        if (open && !(basis is FlexBasis.Length && basis.pt > 0.0) && !(basis === FlexBasis.Auto && s.heightPt != null)) return HeightBase.AUTO
         val flexed = kotlin.math.abs(item.target - item.hypo) > FLEX_EPSILON
         val own = s.heightPt != null && basis !is FlexBasis.Length && basis !is FlexBasis.Percent
         return HeightBase.of(definiteHeight(s, if (flexed || !own) item.target else item.base))
@@ -2272,6 +2272,9 @@ internal class BoxLayout(
         return out
     }
 
+    /** The border-box width that a table never goes below, that of the longest words of its columns, or 0 for any other box (CSS Tables 3, 3.9.1). */
+    private fun leastTableWidth(b: LayoutBox): Double = if (b is TableBox) (measureTable(b).minimum - horizontalMargins(b)).coerceAtLeast(0.0) else 0.0
+
     /** The width that [item] is laid out at: that of its area, or its own when it does not stretch. */
     private fun gridItemWidth(item: GridItem, s: ComputedStyle): Double {
         val b = item.box
@@ -2285,7 +2288,7 @@ internal class BoxLayout(
         val room = (item.areaW - left - right).coerceAtLeast(0.0)
         val own = if (anonymous || b is ImageBox) null else style.widthPt
         return when {
-            own != null -> own + horizontalInsets(b)
+            own != null -> maxOf(own + horizontalInsets(b), leastTableWidth(b).coerceAtMost(room))
             justifyOf(item, s.grid) == FlexAlign.STRETCH && (anonymous || !b.style.marginLeftAuto && !b.style.marginRightAuto) -> room
             else -> maxContentWidth(b, room).coerceAtMost(room)
         }
@@ -2462,7 +2465,7 @@ internal class BoxLayout(
             b.itemRoom = 0.0
             val margins = horizontalMargins(b)
             val own = if (b is TextBlockBox || b is ImageBox || b.style.percents?.containsKey("width") == true) null else b.style.widthPt
-            val minContent = (own?.let { it + horizontalInsets(b) } ?: minContentWidth(b, width)) + margins
+            val minContent = maxOf(own?.let { it + horizontalInsets(b) } ?: minContentWidth(b, width), leastTableWidth(b).coerceAtMost(width)) + margins
             val maxContent = maxContentWidth(b, width) + margins
             val span = tracks.subList(item.col, item.col + item.colSpan)
             val gaps = gap * (item.colSpan - 1)

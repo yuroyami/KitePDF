@@ -96,6 +96,19 @@ class OpenTypePositioningTest {
     private val kern = listOf(0, 1, 0, 14 + 12, 1, 2, 12, 1, 0, 1, 2, -30, 2, 1, -70).flatMap { listOf((it shr 8).toByte(), it.toByte()) }.toByteArray()
 
     @Test
+    fun a_mark_after_a_letter_in_two_parts_goes_on_the_first() {
+        fun u16(vararg v: Int) = ByteArray(v.size * 2) { (v[it / 2] ushr (if (it % 2 == 0) 8 else 0)).toByte() }
+        // Mark to base: mark 7 stands on letter 3 at 250, 600, and no other glyph takes a mark.
+        val gpos = u16(1, 0, 10, 30, 44) +
+            u16(1) + "DFLT".encodeToByteArray() + u16(8, 4, 0, 0, 0xFFFF, 1, 0) +
+            u16(1) + "mark".encodeToByteArray() + u16(8, 0, 1, 0) +
+            u16(1, 4, 4, 0, 1, 8) + u16(1, 12, 18, 1, 24, 36, 1, 1, 7, 1, 1, 3, 1, 0, 6, 1, 0, 0, 1, 4, 1, 250, 600)
+        val run = listOf(OpenTypePositioning.Glyph(3, 500), OpenTypePositioning.Glyph(4, 500, component = 1), OpenTypePositioning.Glyph(7, 0, isMark = true))
+        val p = assertNotNull(OpenTypePositioning.from(gpos)).position(run, false, null, MarkAdvance.ZERO_AFTER)
+        assertEquals(-750 to 600, p.xOffset[2] to p.yOffset[2])
+    }
+
+    @Test
     fun the_kern_table_kerns_a_font_without_the_feature() {
         val table = OpenTypePositioning.from(null, null, kern)
         val run = listOf(Glyph(1, 500), Glyph(6, 0, isMark = true), Glyph(2, 500))

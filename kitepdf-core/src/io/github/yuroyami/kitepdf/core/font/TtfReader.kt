@@ -1,5 +1,6 @@
 package io.github.yuroyami.kitepdf.core.font
 
+import io.github.yuroyami.kitepdf.core.KiteFormatException
 import io.github.yuroyami.kitepdf.core.PdfFormatException
 
 /**
@@ -80,4 +81,5 @@ public class TtfReader(public val bytes: ByteArray) {
     }
 }
 
-public class TtfFormatException(message: String) : RuntimeException(message)
+/** Thrown for a font file that is damaged or of a kind that KitePDF does not read. */
+public class TtfFormatException(message: String) : KiteFormatException(message)

@@ -118,6 +118,9 @@ internal object TestSfnt {
         return directory + bodies
     }
 
+    /** A font without outlines, as one of colour bitmaps is. */
+    fun bitmaps(): ByteArray = font(0x00010000, 1000, listOf("CBDT" to ByteArray(4)))
+
     /** An OpenType font whose outlines are the CFF program [cff]. */
     fun openTypeCff(cff: ByteArray, unitsPerEm: Int): ByteArray = font(0x4F54544F, unitsPerEm, listOf("CFF " to cff))
 

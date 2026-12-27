@@ -131,6 +131,12 @@ public class OpenTypePositioning private constructor(private val gpos: GposTable
                     g.ignorable -> {}
                     else -> {
                         onLigature = false
+                        // The first part has no number of its own, and marks go on it.
+                        val next = glyphs.getOrNull(i + 1)
+                        if (g.component == 0 && next?.component == 1 && next.components == 1 && !next.isMark) {
+                            e.setLigature(++id, 1)
+                            e.multiplied = true
+                        }
                         // A part of a multiple substitution: the parts of one letter share a number.
                         if (g.component > 0) {
                             if (g.component != part + 1 || id == 0) id++

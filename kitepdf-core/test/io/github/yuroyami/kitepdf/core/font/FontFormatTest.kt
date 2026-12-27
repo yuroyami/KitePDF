@@ -1,5 +1,6 @@
 package io.github.yuroyami.kitepdf.core.font
 
+import io.github.yuroyami.kitepdf.core.KiteFormatException
 import io.github.yuroyami.kitecanvas.vector.KitePath
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
@@ -70,6 +71,12 @@ class FontFormatTest {
         assertEquals(500, side(TrueTypeFont.parse(ttc)))
         assertEquals(300, side(TrueTypeFont.parse(ttc, faceIndex = 1)))
         assertFailsWith<TtfFormatException> { TrueTypeFont.parse(ttc, faceIndex = 2) }
+    }
+
+    @Test
+    fun a_cut_off_font_throws_what_every_damaged_file_does() {
+        val font = TestSfnt.trueTypeBox()
+        for (size in listOf(3, 11, 40)) assertFailsWith<KiteFormatException> { TrueTypeFont.parse(font.copyOf(size)) }
     }
 
     @Test

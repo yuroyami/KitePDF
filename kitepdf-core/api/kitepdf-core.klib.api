@@ -1465,7 +1465,7 @@ final class io.github.yuroyami.kitepdf.core.font/TtfCMap { // io.github.yuroyami
     }
 }
 
-final class io.github.yuroyami.kitepdf.core.font/TtfFormatException : kotlin/RuntimeException { // io.github.yuroyami.kitepdf.core.font/TtfFormatException|null[0]
+final class io.github.yuroyami.kitepdf.core.font/TtfFormatException : io.github.yuroyami.kitepdf.core/KiteFormatException { // io.github.yuroyami.kitepdf.core.font/TtfFormatException|null[0]
     constructor <init>(kotlin/String) // io.github.yuroyami.kitepdf.core.font/TtfFormatException.<init>|<init>(kotlin.String){}[0]
 }
 

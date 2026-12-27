@@ -357,6 +357,11 @@ class GeneratedBoxTest {
             val item = layout("<div style='display:flex;flex-direction:column;min-height:100pt'><div style='$css'><div style='height:100%'></div></div></div>").child(0).child(0)
             assertEquals(100.0 to 100.0, item.borderBoxHeight to item.child(0).borderBoxHeight, css)
         }
+        // One with a basis of 0 has none, whatever its height is.
+        for (css in listOf("flex:1;height:60pt", "flex:1 1 0%;height:60pt")) {
+            val item = layout("<div style='display:flex;flex-direction:column;min-height:100pt'><div style='$css'><div style='height:100%'>x</div></div></div>").child(0).child(0)
+            assertEquals(20.0, item.child(0).borderBoxHeight, 0.01, css)
+        }
     }
 
     @Test
@@ -380,6 +385,21 @@ class GeneratedBoxTest {
         assertEquals(160.0 to 50.0, grid.x to grid.borderBoxWidth)
         val table = layout("<div style='margin:0 50pt;display:flex'><table cellspacing='0' cellpadding='0' style='width:50%'><tr><td>a</td></tr></table></div>").child(0).child(0)
         assertEquals(100.0, table.borderBoxWidth, 0.01)
+    }
+
+    @Test
+    fun a_grid_column_takes_its_width_from_an_item_with_a_share_of_it() {
+        val half = layout("<div style='display:grid;grid-template-columns:auto 1fr'><div style='width:50%'>aaaaaaaaaa</div><p>b</p></div>").child(0)
+        val word = layout("<div style='display:grid;grid-template-columns:auto 1fr'><div>aaaaaaaaaa</div><p>b</p></div>").child(0)
+        assertEquals(word.child(1).x, half.child(1).x, 0.01, "the column is as wide as the word")
+        assertEquals(word.child(0).borderBoxWidth / 2, half.child(0).borderBoxWidth, 0.01)
+        // A table never goes below its longest word.
+        val table = "<table cellspacing='0' cellpadding='0' style='width:%s'><tr><td>aaaaaaaaaa</td></tr></table>"
+        for ((columns, width) in listOf("min-content 1fr" to "100%", "150pt 1fr" to "10%")) {
+            val grid = layout("<div style='display:grid;grid-template-columns:$columns'>${table.replace("%s", width)}<p>b</p></div>").child(0)
+            assertTrue(grid.child(0).borderBoxWidth >= word.child(0).borderBoxWidth - 1.0, "$columns, $width: ${grid.child(0).borderBoxWidth}")
+            assertTrue(grid.child(1).x >= grid.child(0).borderBoxWidth - 0.01, "$columns, $width")
+        }
     }
 
     @Test
