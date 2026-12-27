@@ -145,6 +145,8 @@ of single platforms, such as `kitepdf-iosarm64`, are gone. The `-jvm` and `-andr
 - The `clip-path`, `mask` and `filter` of an outermost SVG count in the pixels of its box, not in the units of its `viewBox`.
 - A `transform` applies in vertical writing, with the links and the text of its box, and one with `calc()` or a function
   of space such as `translate3d()` reads. A picture of a line that has one takes its link along.
+- An inline SVG with no text beside it stands on a line, as in a browser, so two of them stand side by side and a margin
+  works (#1467). The bottom margin of a picture on a line lifts it over the baseline.
 - The text of an inline SVG draws in the kind of font that the page takes for its `font-family`.
 - An SVG `<switch>` in a chapter draws its child. It drew nothing.
 - An inline SVG of a book moves once by its `transform`, also in a line of text, takes `clip-path`, `mask` and `filter`

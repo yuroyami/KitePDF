@@ -4618,12 +4618,13 @@ internal class BoxLayout(
     private fun raiseIn(m: BoxMetrics, root: ComputedStyle): Double {
         val parentSize = m.parentFontSize ?: root.fontSizePt
         // The baseline of a vertical column is its middle, where the middle of a picture stands (CSS Writing Modes 4, 4.2 and 4.3).
-        val central = if (vertical && m.picture) UPRIGHT_CENTER * parentSize - (m.up - m.down) / 2 else 0.0
+        // In a horizontal line the under edge of its margin box stands on the baseline (CSS 2.1, 10.8.1; #1467).
+        val own = if (!m.picture) 0.0 else if (vertical) UPRIGHT_CENTER * parentSize - (m.up - m.down) / 2 else m.down
         return when (m.style.verticalAlign) {
-            CssVAlign.BASELINE -> central
+            CssVAlign.BASELINE -> own
             CssVAlign.TOP, CssVAlign.BOTTOM -> 0.0
-            CssVAlign.SUPER, CssVAlign.SUB -> central + scriptRaise(m.style)
-            CssVAlign.LENGTH -> central + m.style.raisePt
+            CssVAlign.SUPER, CssVAlign.SUB -> own + scriptRaise(m.style)
+            CssVAlign.LENGTH -> own + m.style.raisePt
             // The box's midpoint on the parent's baseline plus half its x-height, taken as half an em.
             CssVAlign.MIDDLE -> parentSize * X_HEIGHT / 2 - (m.up - m.down) / 2
             CssVAlign.TEXT_TOP -> (faceOf(root)?.ascentEm ?: DEFAULT_ASCENT) * parentSize - m.up

@@ -339,9 +339,7 @@ internal class BoxBuilder(
                 val svg = SvgImage.fromElement(drawing, null, canvasImages) ?: return true
                 val w = canvasSizePt(drawing, "width")
                 val h = canvasSizePt(drawing, "height")
-                if ((cs.display == Display.INLINE || cs.display == Display.INLINE_BLOCK) && cs.cssFloat == CssFloat.NONE &&
-                    hasTextBeside(child)
-                ) {
+                if ((cs.display == Display.INLINE || cs.display == Display.INLINE_BLOCK) && !cs.outOfFlow) {
                     inl.addImage(ImageBox(cs, "", svg, attrWidth = w, attrHeight = h), style, alt = "", element = child.takeIf { tracksElements })
                 } else {
                     landKeepingIds(cs, ImageBox(cs, "", svg, attrWidth = w, attrHeight = h).also { it.source = child })
@@ -350,11 +348,8 @@ internal class BoxBuilder(
             }
             if (child.tag == "svg") { // inline SVG: paint as a vector image box
                 val cs = resolver.compute(child, childAncestors, style)
-                // An svg is inline, as an img is (CSS 2.1, 10.3.2), so one with text beside it flows on
-                // the line (#580). One alone in its block keeps a box of its own, as a cover page has it.
-                if ((cs.display == Display.INLINE || cs.display == Display.INLINE_BLOCK) && cs.cssFloat == CssFloat.NONE &&
-                    hasTextBeside(child)
-                ) {
+                // An svg is inline, as an img is (CSS 2.1, 10.3.2), so it flows on the line (#580, #1467).
+                if ((cs.display == Display.INLINE || cs.display == Display.INLINE_BLOCK) && !cs.outOfFlow) {
                     SvgImage.fromElement(child, resolver.svgSiblings(child))?.let { svg ->
                         for (id in svgIds(child)) { pendingAnchors += id; inl.mark(id) }
                         val svgSem = svgSemantics(child, sem)
@@ -383,30 +378,6 @@ internal class BoxBuilder(
             flush()
             endOpening()
             children.add(box)
-        }
-
-        /**
-         * Whether [child], an inline element of this block, has text beside it on its line: text
-         * before it in the block, or a text or an inline element with text after it before the
-         * next block (#580).
-         */
-        private fun hasTextBeside(child: KiteXmlNode.Element): Boolean {
-            if (inl.hasContent()) return true
-            val at = el.children.indexOfFirst { it === child }
-            for (k in at + 1 until el.children.size) {
-                when (val n = el.children[k]) {
-                    is KiteXmlNode.Text -> if (n.text.isNotBlank()) return true
-                    is KiteXmlNode.Element -> {
-                        val beside = resolver.compute(n, childAncestors, style)
-                        if (beside.outOfFlow) continue
-                        val display = beside.display
-                        if (display != Display.INLINE && display != Display.INLINE_BLOCK) return false
-                        if (n.textContent().isNotBlank()) return true
-                    }
-                    else -> {}
-                }
-            }
-            return false
         }
 
         /** Ends the block: its ::after content, its last text, and its box. */
