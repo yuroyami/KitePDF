@@ -10,7 +10,7 @@ This page takes you from an empty project to a document on screen. You add KiteP
     kotlin {
         sourceSets {
             commonMain.dependencies {
-                implementation("io.github.yuroyami:kitepdf:0.16.0")
+                implementation("io.github.yuroyami:kitepdf:0.16.1")
             }
         }
     }
@@ -20,7 +20,7 @@ This page takes you from an empty project to a document on screen. You add KiteP
 
     ```kotlin
     dependencies {
-        implementation("io.github.yuroyami:kitepdf:0.16.0")
+        implementation("io.github.yuroyami:kitepdf:0.16.1")
     }
     ```
 

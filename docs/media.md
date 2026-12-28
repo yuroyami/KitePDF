@@ -8,8 +8,8 @@ Without `kitepdf-media`, nothing changes: the viewer shows the posters, and your
 
 ```kotlin
 commonMain.dependencies {
-    implementation("io.github.yuroyami:kitepdf-compose-viewer:0.16.0")
-    implementation("io.github.yuroyami:kitepdf-media:0.16.0")
+    implementation("io.github.yuroyami:kitepdf-compose-viewer:0.16.1")
+    implementation("io.github.yuroyami:kitepdf-media:0.16.1")
 }
 ```
 

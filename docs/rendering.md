@@ -75,7 +75,7 @@ The rasterizers share these rules:
 
 ```kotlin
 dependencies {
-    implementation("io.github.yuroyami:kitepdf-native-renderer:0.16.0")
+    implementation("io.github.yuroyami:kitepdf-native-renderer:0.16.1")
 }
 ```
 
@@ -152,7 +152,7 @@ fun savePreview(page: KitePage) {
 
 ```kotlin
 dependencies {
-    implementation("io.github.yuroyami:kitepdf-skia-renderer:0.16.0")
+    implementation("io.github.yuroyami:kitepdf-skia-renderer:0.16.1")
 }
 ```
 
