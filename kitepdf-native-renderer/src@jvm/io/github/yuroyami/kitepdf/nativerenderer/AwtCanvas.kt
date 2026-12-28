@@ -1825,19 +1825,60 @@ public class AwtCanvas(g: Graphics2D) : KiteCanvas {
                     val y2 = ctm.transformY(seg.x2, seg.y2)
                     val x3 = ctm.transformX(seg.x3, seg.y3)
                     val y3 = ctm.transformY(seg.x3, seg.y3)
-                    out.curveTo(x1, y1, x2, y2, x3, y3)
+                    if (isFar(x1, y1) || isFar(x2, y2) || isFar(x3, y3) || out.currentPoint?.let { isFar(it.x, it.y) } == true) farCurve(out, x1, y1, x2, y2, x3, y3)
+                    else out.curveTo(x1, y1, x2, y2, x3, y3)
                 }
                 is KitePath.Segment.QuadTo -> {
                     val x1 = ctm.transformX(seg.x1, seg.y1)
                     val y1 = ctm.transformY(seg.x1, seg.y1)
                     val x2 = ctm.transformX(seg.x2, seg.y2)
                     val y2 = ctm.transformY(seg.x2, seg.y2)
-                    out.quadTo(x1, y1, x2, y2)
+                    val from = out.currentPoint
+                    if (from != null && (isFar(x1, y1) || isFar(x2, y2) || isFar(from.x, from.y))) {
+                        farCurve(out, from.x + (x1 - from.x) * 2 / 3, from.y + (y1 - from.y) * 2 / 3, x2 + (x1 - x2) * 2 / 3, y2 + (y1 - y2) * 2 / 3, x2, y2)
+                    } else out.quadTo(x1, y1, x2, y2)
                 }
                 KitePath.Segment.Close -> out.closePath()
             }
         }
         return out
+    }
+
+    /** True for a finite point so far out that Java 2D cuts a curve to it into millions of lines. */
+    private fun isFar(x: Double, y: Double): Boolean = (abs(x) > FAR || abs(y) > FAR) && x.isFinite() && y.isFinite()
+
+    /**
+     * Adds a curve with a point past [FAR] to [out]. Java 2D cuts a curve into lines of about a pixel,
+     * wherever they lie, so the curve is halved here until each piece is near, and drawn as a curve, or
+     * lies past one side of every surface, and becomes a line that no surface shows.
+     */
+    private fun farCurve(out: Path2D.Double, x1: Double, y1: Double, x2: Double, y2: Double, x3: Double, y3: Double) {
+        val from = out.currentPoint ?: return out.curveTo(x1, y1, x2, y2, x3, y3)
+        val all = doubleArrayOf(from.x, from.y, x1, y1, x2, y2, x3, y3)
+        if (all.any { !it.isFinite() }) return out.curveTo(x1, y1, x2, y2, x3, y3)
+        fun near(v: Double) = v.coerceIn(-FAR, FAR)
+        if (isFar(from.x, from.y)) out.lineTo(near(from.x), near(from.y))
+        fun beyond(p: DoubleArray): Boolean = (0..1).any { axis ->
+            (0..3).all { p[2 * it + axis] > OUTSIDE } || (0..3).all { p[2 * it + axis] < -OUTSIDE }
+        }
+        fun add(p: DoubleArray, depth: Int) {
+            if (p.none { abs(it) > FAR }) return out.curveTo(p[2], p[3], p[4], p[5], p[6], p[7])
+            if (depth == 0 || beyond(p)) return out.lineTo(near(p[6]), near(p[7]))
+            val first = DoubleArray(8)
+            val second = DoubleArray(8)
+            for (axis in 0..1) {
+                val a = p[axis]; val b = p[2 + axis]; val c = p[4 + axis]; val d = p[6 + axis]
+                val ab = a / 2 + b / 2; val bc = b / 2 + c / 2; val cd = c / 2 + d / 2
+                val abc = ab / 2 + bc / 2; val bcd = bc / 2 + cd / 2
+                val mid = abc / 2 + bcd / 2
+                first[axis] = a; first[2 + axis] = ab; first[4 + axis] = abc; first[6 + axis] = mid
+                second[axis] = mid; second[2 + axis] = bcd; second[4 + axis] = cd; second[6 + axis] = d
+            }
+            add(first, depth - 1)
+            add(second, depth - 1)
+        }
+        add(all, FAR_HALVINGS)
+        if (isFar(x3, y3)) out.lineTo(x3, y3)
     }
 
     /** The points [src] stores in a Java 2D path: one a move, line or close, two a quadratic and three a cubic segment. */
@@ -1940,6 +1981,15 @@ internal fun KitePath.withoutRepeats(ctm: KiteMatrix): KitePath {
     endSubpath()
     return out?.let(::KitePath) ?: this
 }
+
+/** A curve whose points all lie within this many pixels goes to Java 2D as it is. */
+private const val FAR = 1e9
+
+/** No surface reaches this many pixels from the origin, nor does the ink of a stroke that far out reach one. */
+private const val OUTSIDE = 1e6
+
+/** Halvings enough to bring a piece of any curve near, or down to what a Double tells apart. */
+private const val FAR_HALVINGS = 64
 
 /** More dashes than this in one stroke draw it solid (#979). */
 internal const val MAX_AWT_DASHES = 100_000.0

@@ -8,11 +8,13 @@ import io.github.yuroyami.kitepdf.core.parser.PdfArray
 import io.github.yuroyami.kitepdf.core.parser.PdfDictionary
 import io.github.yuroyami.kitepdf.core.parser.PdfName
 import io.github.yuroyami.kitepdf.core.parser.PdfObject
+import io.github.yuroyami.kitepdf.core.parser.PdfReference
 import io.github.yuroyami.kitepdf.core.parser.PdfStream
 import io.github.yuroyami.kitepdf.core.parser.PdfString
 import io.github.yuroyami.kitepdf.core.xml.KiteXml
 import io.github.yuroyami.kitepdf.core.xml.KiteXmlNode
 import io.github.yuroyami.kitepdf.parser.Parser
+import io.github.yuroyami.kitepdf.parser.PdfRepair
 import io.github.yuroyami.kitepdf.writer.PdfObjectWriter
 import io.github.yuroyami.kitepdf.writer.PdfText
 
@@ -105,68 +107,88 @@ internal object FormData {
 
     private fun parseXfdf(xml: String): List<Pair<String, List<String>>> {
         val out = ArrayList<Pair<String, List<String>>>()
-        fun walk(el: KiteXmlNode.Element, prefix: String?) {
-            for (c in el.children) {
-                val child = c as? KiteXmlNode.Element ?: continue
-                when (child.tag) {
-                    // The annotations of an XFDF are not form values.
-                    "annots", "value", "value-richtext" -> {}
-                    "field" -> {
-                        val name = child.attrs["name"] ?: continue
-                        val full = if (prefix == null) name else "$prefix.$name"
-                        val values = child.children.filterIsInstance<KiteXmlNode.Element>().filter { it.tag == "value" }.map(::textOf)
-                        if (values.isNotEmpty()) out += full to values
-                        walk(child, full)
-                    }
-                    // `xfdf` and `fields` hold the fields.
-                    else -> walk(child, prefix)
+        // A stack of its own, since a file can nest its fields as deep as it likes.
+        val open = ArrayList<Pair<Iterator<KiteXmlNode>, String?>>().apply { add(KiteXml.parse(xml).children.iterator() to null) }
+        while (open.isNotEmpty()) {
+            val (children, prefix) = open.last()
+            if (!children.hasNext()) { open.removeAt(open.lastIndex); continue }
+            val child = children.next() as? KiteXmlNode.Element ?: continue
+            when (child.tag) {
+                // The annotations of an XFDF are not form values.
+                "annots", "value", "value-richtext" -> {}
+                "field" -> {
+                    val full = nested(prefix, child.attrs["name"] ?: continue, open.size) ?: continue
+                    val values = child.children.filterIsInstance<KiteXmlNode.Element>().filter { it.tag == "value" }.map(::textOf)
+                    if (values.isNotEmpty()) out += full to values
+                    open.add(child.children.iterator() to full)
                 }
+                // `xfdf` and `fields` hold the fields.
+                else -> open.add(child.children.iterator() to prefix)
             }
         }
-        walk(KiteXml.parse(xml), null)
         return out
+    }
+
+    /** The full name of the field [name] in the field [prefix], or null when it nests deeper or is longer than a form's names are. */
+    private fun nested(prefix: String?, name: String, depth: Int): String? = when {
+        depth > MAX_FIELD_DEPTH || (prefix?.length ?: 0) + name.length > MAX_NAME_LENGTH -> null
+        prefix == null -> name
+        else -> "$prefix.$name"
     }
 
     private fun parseFdf(data: ByteArray): List<Pair<String, List<String>>> {
         // An FDF file has the syntax of PDF without its cross-reference table, so each "n g obj" is read where it stands.
         val objects = HashMap<Long, PdfObject>()
         val text = buildString(data.size) { for (b in data) append((b.toInt() and 0xFF).toChar()) }
-        for (m in OBJ.findAll(text)) {
-            val reader = ByteReader(data)
-            reader.seek(m.range.first)
-            runCatching { Parser(Lexer(reader)).readIndirectObject() }.getOrNull()?.let { objects[it.number] = it.value }
+        val starts = OBJ.findAll(text).map { it.range.first.toLong() }.toList()
+        val budget = PdfRepair.ReadBudget(data.size.toLong())
+        val reader = ByteReader(data)
+        val endstreamAfter = PdfRepair.endstreamFinder(reader)
+        for ((i, start) in starts.withIndex()) {
+            var number = 0L
+            PdfRepair.readWithin(budget, reader, start, { starts.getOrElse(i + 1) { -1L } }) { from ->
+                Parser(Lexer(from), endstreamAfter = endstreamAfter.takeIf { from === reader }).readIndirectObject().also { number = it.number }.value
+            }?.let { objects[number] = it }
         }
         val refs = IndirectResolver { objects[it.objectNumber] }
         val fdf = objects.values.firstNotNullOfOrNull { (it as? PdfDictionary)?.getDict("FDF", refs) } ?: return emptyList()
         val out = ArrayList<Pair<String, List<String>>>()
-        fun walk(fields: PdfArray?, prefix: String?) {
-            for (item in fields.orEmpty()) {
-                val field = item.resolve(refs) as? PdfDictionary ?: continue
-                val partial = (field["T"]?.resolve(refs) as? PdfString)?.asText()
-                val full = when {
-                    partial == null -> prefix
-                    prefix == null -> partial
-                    else -> "$prefix.$partial"
-                } ?: continue
-                val values = when (val v = field["V"]?.resolve(refs)) {
-                    is PdfString, is PdfStream -> listOfNotNull(fieldTextOf(v))
-                    is PdfName -> listOf(v.value)
-                    is PdfArray -> v.mapNotNull { (it.resolve(refs) as? PdfString)?.asText() }
-                    else -> emptyList()
-                }
-                if (values.isNotEmpty()) out += full to values
-                walk(field.getArray("Kids", refs), full)
+        // Each field has one path to it (ISO 32000-1, 12.7.3.1), so one seen again is damage and is passed over.
+        val seen = HashSet<Long>()
+        val open = ArrayList<Pair<Iterator<PdfObject>, String?>>().apply { add(fdf.getArray("Fields", refs).orEmpty().iterator() to null) }
+        while (open.isNotEmpty()) {
+            val (fields, prefix) = open.last()
+            if (!fields.hasNext()) { open.removeAt(open.lastIndex); continue }
+            val item = fields.next()
+            if (item is PdfReference && !seen.add(item.objectNumber)) continue
+            val field = item.resolve(refs) as? PdfDictionary ?: continue
+            val partial = (field["T"]?.resolve(refs) as? PdfString)?.asText()
+            val full = (if (partial == null) prefix else nested(prefix, partial, open.size)) ?: continue
+            val values = when (val v = field["V"]?.resolve(refs)) {
+                is PdfString, is PdfStream -> listOfNotNull(fieldTextOf(v))
+                is PdfName -> listOf(v.value)
+                is PdfArray -> v.mapNotNull { (it.resolve(refs) as? PdfString)?.asText() }
+                else -> emptyList()
             }
+            if (values.isNotEmpty()) out += full to values
+            field.getArray("Kids", refs)?.let { open.add(it.iterator() to full) }
         }
-        walk(fdf.getArray("Fields", refs), null)
         return out
     }
 
+    private const val MAX_FIELD_DEPTH = 1_000
+    private const val MAX_NAME_LENGTH = 1 shl 16
+
     private fun textOf(el: KiteXmlNode.Element): String = buildString {
-        for (c in el.children) when (c) {
-            is KiteXmlNode.Text -> append(c.text)
-            is KiteXmlNode.Element -> append(textOf(c))
-            else -> {}
+        val open = ArrayList<Iterator<KiteXmlNode>>().apply { add(el.children.iterator()) }
+        while (open.isNotEmpty()) {
+            val children = open.last()
+            if (!children.hasNext()) { open.removeAt(open.lastIndex); continue }
+            when (val c = children.next()) {
+                is KiteXmlNode.Text -> append(c.text)
+                is KiteXmlNode.Element -> open.add(c.children.iterator())
+                else -> {}
+            }
         }
     }
 

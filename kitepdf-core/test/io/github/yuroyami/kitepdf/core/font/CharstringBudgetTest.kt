@@ -53,4 +53,14 @@ class CharstringBudgetTest {
         val type2 = type2(3)
         assertTrue(type2!!.segments.size >= 1000, "Type 2: ${type2.segments.size} segments")
     }
+
+    @Test
+    fun aCountPastTheStackCostsNoMoreThanTheStack() {
+        val start = TimeSource.Monotonic.markNow()
+        // 2147483647 3 callothersubr, and the same with a negative count.
+        val call = byteArrayOf(255.toByte(), 0x7F, -1, -1, -1, n(3), 12, 16, 255.toByte(), -1, -1, -1, 0, n(3), 12, 16)
+        val cs = byteArrayOf(n(0), 248.toByte(), 136.toByte(), 13) + ByteArray(call.size * 1000) { call[it % call.size] } + byteArrayOf(14)
+        assertTrue(Type1CharstringInterpreter(cs, emptyList()).interpret().segments.isEmpty())
+        assertTrue(start.elapsedNow().inWholeSeconds < 5, "took ${start.elapsedNow()}")
+    }
 }

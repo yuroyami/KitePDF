@@ -208,6 +208,27 @@ public class PdfPage internal constructor(
     }
 
     /**
+     * [rect] in the user space of this page, which [PdfEditor][io.github.yuroyami.kitepdf.writer.PdfEditor] and an
+     * annotation count in, for one in display space, which a search hit and a selection count in. The two
+     * differ on every page, as display space has its origin at the top left and y growing down, and
+     * `/Rotate`, `/CropBox` and `/UserUnit` play a part too. [pageToDisplay] is the way back.
+     */
+    public fun displayToPage(rect: KiteRectangle): KiteRectangle = mapped(rect, displayToDeviceBase().invert() ?: KiteMatrix.IDENTITY)
+
+    /**
+     * [rect] in display space, with the smaller y in [KiteRectangle.bottom] as a search hit has it, for one in the
+     * user space of this page. [displayToPage] is the way back.
+     */
+    public fun pageToDisplay(rect: KiteRectangle): KiteRectangle = mapped(rect, displayToDeviceBase())
+
+    /** The box around [rect] through [matrix]. A page turns by quarters only, so two corners give it. */
+    private fun mapped(rect: KiteRectangle, matrix: KiteMatrix): KiteRectangle {
+        val (x0, y0) = matrix.transformPoint(rect.left, rect.bottom)
+        val (x1, y1) = matrix.transformPoint(rect.right, rect.top)
+        return KiteRectangle(minOf(x0, x1), minOf(y0, y1), maxOf(x0, x1), maxOf(y0, y1))
+    }
+
+    /**
      * The unscaled user-space -> device base transform, with the device origin
      * at the top-left and y growing downward. The resulting device box is
      * `[0, rotatedWidth] x [0, rotatedHeight]`, in units of the page. Compose
@@ -265,6 +286,10 @@ public class PdfPage internal constructor(
 
     @kotlin.concurrent.Volatile
     private var readingCache: Pair<Int, List<io.github.yuroyami.kitepdf.core.KiteReadingItem>>? = null
+
+    /** About how many bytes the caches of this page take. */
+    internal fun cachedBytes(): Long =
+        (contentCache?.size ?: 0) + ((textCache?.second?.weight ?: 0L) + (readingCache?.second?.sumOf { it.text.length.toLong() } ?: 0L) * 2)
 
     /** Drops [contentBytes], the structured text and the reading order; each is read again when next asked. */
     internal fun dropCaches() {

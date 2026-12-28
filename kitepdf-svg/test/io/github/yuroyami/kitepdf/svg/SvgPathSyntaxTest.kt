@@ -96,4 +96,12 @@ class SvgPathSyntaxTest {
         kotlin.test.assertTrue(SvgImage.isSvg(svg.encodeToByteArray()))
         kotlin.test.assertFalse(SvgImage.isSvg(("<?xml version=\"1.0\"?>" + " ".repeat(600) + "<html><body/></html>").encodeToByteArray()))
     }
+
+    @Test
+    fun aPathThatDoesNotStartWithAMoveDrawsNothing() {
+        // SVG 2, 9.3.2: path data must begin with a moveto, and an error there leaves nothing before it to draw.
+        for (d in listOf("L50 50 L10 90 Z", "z", "z M10 10 L20 20", "H10 V10", "a5 5 0 0110 10", "M L10 10 L20 0")) {
+            assertTrue(SvgImage.parsePathData(d).segments.isEmpty(), d)
+        }
+    }
 }

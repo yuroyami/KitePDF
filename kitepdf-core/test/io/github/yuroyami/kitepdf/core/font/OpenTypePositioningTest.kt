@@ -140,4 +140,28 @@ class OpenTypePositioningTest {
             }
         }
     }
+
+    /** A `kern` whose lookup 0, for glyph 1, applies each of [calls] at it, and whose lookup 1 applies lookup 0 twice. */
+    private fun selfCalling(calls: List<Int>): ByteArray {
+        fun u16(vararg v: Int) = ByteArray(v.size * 2) { (v[it / 2] ushr (if (it % 2 == 0) 8 else 0)).toByte() }
+        /** Type 7, format 3: one input glyph, whose coverage follows the records. */
+        fun lookup(records: List<Int>) =
+            u16(7, 0, 1, 8) + u16(3, 1, records.size, 8 + 4 * records.size) + records.fold(ByteArray(0)) { all, r -> all + u16(0, r) } + u16(1, 1, 1)
+        val first = lookup(calls)
+        val head = u16(1, 0, 10, 30, 44) // Version, then the script, feature and lookup lists.
+        val scripts = u16(1, 0x4446, 0x4C54, 8, 4, 0, 0, 0xFFFF, 1, 0)
+        val features = u16(1, 0x6B65, 0x726E, 8, 0, 1, 0)
+        return head + scripts + features + u16(2, 6, 6 + first.size) + first + lookup(listOf(0, 0))
+    }
+
+    @Test
+    fun a_rule_that_calls_itself_ends() {
+        for (calls in listOf(listOf(0), listOf(0, 0), listOf(1, 1), listOf(0, 0, 0, 0, 1, 1))) {
+            val positioning = OpenTypePositioning.from(selfCalling(calls), gdef)
+            assertNotNull(positioning, "$calls")
+            val start = kotlin.time.TimeSource.Monotonic.markNow()
+            repeat(20) { positioning.position(listOf(Glyph(1, 500)), false, positioning.plan("DFLT", null), MarkAdvance.ZERO_AFTER) }
+            assertTrue(start.elapsedNow().inWholeSeconds < 10, "$calls took ${start.elapsedNow()}")
+        }
+    }
 }

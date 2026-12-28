@@ -146,6 +146,7 @@ val out = doc.edit().apply {
 - `FlattenMode.Print`, the default, draws what prints; `FlattenMode.Display` draws what shows on screen. A hidden annotation, and one the mode leaves out, stays an annotation.
 - `widgetsOnly = true` flattens only the form; links and popups always stay.
 - A field whose widgets are all flattened leaves the form, and a form with no field left goes. An annotation with no appearance stays, since nothing would draw it.
+- An `/XFA` entry, which repeats the values of the form in XML, goes once a field is flattened, redacted or removed or gets a new value, since the editor does not write that XML. The form works without it.
 - `flatten()` also takes the pages that this editor added. `flatten(page)` flattens one page.
 - An annotation on a layer stays on it, so it shows only while the layer does.
 
@@ -214,7 +215,9 @@ editor.removeAnnotation(page, note)
 val bytes = editor.saveRewritten()
 ```
 
-The subtypes are `Highlight`, `Underline`, `StrikeOut`, `Squiggly`, `Text`, `FreeText`, `Ink`, `Square`, `Circle`, `Line`, `Polygon`, `PolyLine`, `Stamp`, `FileAttachment`, `Link` and `PageLink`, which is a link to another page. The `color` of a `FreeText` is its border and `background` fills it. A search hit's quads are in display space; turn them into page space with the page's transform before you pass them.
+The subtypes are `Highlight`, `Underline`, `StrikeOut`, `Squiggly`, `Text`, `FreeText`, `Ink`, `Square`, `Circle`, `Line`, `Polygon`, `PolyLine`, `Stamp`, `FileAttachment`, `Link` and `PageLink`, which is a link to another page. The `color` of a `FreeText` is its border and `background` fills it. A search hit's quads are in display space; turn each one into page space with `page.displayToPage(quad)` before you pass it.
+
+`removeAnnotation` also takes the popup of a comment and its review states off the page. A reply stays, as a comment of its own. A form widget leaves the form with its field, or alone when the field has other widgets. As with a removed page, only `saveRewritten()` takes the content out of the file.
 
 A comment can name its author, a date, an opacity and the comment it answers. `PdfAnnotation.info` reads them back:
 
@@ -291,7 +294,7 @@ editor.rotatePage(added, 90)
 - **Tags.** The structure tree of the source stays behind, so a copied page is not tagged.
 - **Page labels.** A page keeps its label when pages before it come or go. A copied page brings the label it had, or has none, and a document without page labels gets none.
 
-After `saveIncremental()`, a removed page stays in the bytes of the file. `saveRewritten()` drops it, even when a bookmark, a link, an action, `/OpenAction`, a named destination or a structure element still names it: each such reference is written as `null`, which readers take as no destination.
+After `saveIncremental()`, a removed page stays in the bytes of the file. `saveRewritten()` drops it, even when a bookmark, a link, an action, `/OpenAction`, a named destination or a structure element still names it: each such reference is written as `null`, which readers take as no destination. The form fields of the page go with it, and so does the text that a tagged PDF keeps for its content (`/Alt`, `/ActualText`, `/E` and `/T`).
 
 ## Metadata
 
@@ -352,7 +355,16 @@ editor.redactRegions(
 val bytes = editor.saveRewritten()
 ```
 
-The rectangles are in points, from the bottom-left corner of the page. The order of the corners does not matter.
+The rectangles are in the user space of the page, as `stampPage` and `addAnnotation` count: x to the right, y up, from the origin of the `/MediaBox`. `/Rotate`, `/CropBox` and `/UserUnit` play no part, so on a rotated, cropped or scaled page the corner you see is not (0, 0). The order of the corners does not matter.
+
+What a search or a selection finds is in display space, with y down from the top left corner that you see. `redactHits` takes search hits as they are:
+
+```kotlin
+val page = doc.pages[0]
+editor.redactHits(page, page.textContent().search("Jane Doe"))
+```
+
+For any other rectangle, `page.displayToPage(rect)` and `page.pageToDisplay(rect)` convert between the two.
 
 !!! warning
     Always save with `saveRewritten()` after a redaction. An incremental save keeps the original bytes, so the redacted content stays in the file. `saveIncremental()` throws `IllegalStateException` after a redaction.
@@ -360,11 +372,11 @@ The rectangles are in points, from the bottom-left corner of the page. The order
 ### What redaction removes
 
 - Text that meets a region. The text after it keeps its place.
-- Images that meet a region, with their data. For a scanned page, which is one image, that removes the page, so pass `RedactImages.Pixels` to `redactRegion` or `redactRegions` to keep the image and blank only the pixels under each region. The copy is written with `/FlateDecode` and its soft mask loses the same pixels. An inline image, a stencil mask, an image with a stencil `/Mask`, a JPEG 2000 or JBIG2 image and a JPEG of four components are removed whole even then.
+- Images that meet a region, with their data. For a scanned page, which is one image, that removes the page, so pass `RedactImages.Pixels` to `redactRegion` or `redactRegions` to keep the image and blank only the pixels under each region. The copy is written with `/FlateDecode`, its soft mask loses the same pixels, and it keeps only the entries that draw it, not its `/Metadata`, `/Alternates` or `/PieceInfo`. An inline image, a stencil mask, an image with a stencil `/Mask`, a JPEG 2000 or JBIG2 image and a JPEG of four components are removed whole even then.
 - Paths (fills, strokes and curves) whose ink reaches a region, with the width of the pen.
 - Content in a form XObject, in the coordinates of each place that draws the form. When one form draws in several places, each place that needs a different redaction gets its own copy. A place that no region meets keeps the original form.
 - Annotations that meet a region, with their text, appearance, actions and attached files.
-- Form fields whose widget the redaction removes. The field leaves the form and loses its value, its default value, its names and its appearance.
+- Form fields whose widget the redaction removes. The field leaves the form and loses its value, its default value, its names and its appearance, and the form loses `/XFA`, which repeats the values. A dynamic XFA form has no fields on its pages, so a redaction cannot reach its content: do not redact such a file with KitePDF.
 
 Then the editor paints an opaque black box over each region.
 
@@ -392,7 +404,7 @@ Redaction removes more than the region in some cases, as it removes too much rat
 - A marked-content sequence that loses any of its content loses its `/ActualText`, `/Alt` and `/E` whole, inline or named, and so does every sequence around it, as that text spells out what the sequence drew.
 - In a tagged PDF, the structure element that owns such a sequence, through the page's `/StructParents` and the `/ParentTree`, loses its `/ActualText`, `/Alt` and `/E` too, and so does every element above it that has them.
 - A font that only the removed text used goes from the page or form's resources, with its program, or with every glyph procedure of a Type 3 font. A font the remaining text uses stays whole.
-- A redacted page loses its thumbnail (`/Thumb`), which shows the page as it was, and its page-piece data (`/PieceInfo`), where an application such as Illustrator can keep the whole page. A redacted form XObject loses its `/PieceInfo` too.
+- A redacted page loses its thumbnail (`/Thumb`), which shows the page as it was, and its page-piece data (`/PieceInfo`), where an application such as Illustrator can keep the whole page, and its `/Metadata`. A redacted form XObject loses its `/PieceInfo` and `/Metadata` too.
 
 ### Several calls
 

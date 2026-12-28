@@ -94,4 +94,20 @@ class CalColorSpaceTest {
         )
         assertIs<KiteColorSpace.CalRGB>(calRgb, "CalRGB array resolves to the real class")
     }
+
+    @Test
+    fun a_lab_range_that_is_reversed_or_short_draws_the_colour() {
+        fun colour(vararg range: Double): RgbColor {
+            val dict = linkedMapOf<String, io.github.yuroyami.kitepdf.core.parser.PdfObject>("WhitePoint" to PdfArray(listOf(0.9642, 1.0, 0.8249).map(::PdfReal)))
+            if (range.isNotEmpty()) dict["Range"] = PdfArray(range.map(::PdfReal))
+            val space = KiteColorSpace.resolve(PdfArray(listOf(PdfName("Lab"), PdfDictionary(dict))), IndirectResolver { null })
+            assertTrue(space.componentMin(1) < space.componentMax(1) && space.componentMin(2) < space.componentMax(2), range.toList().toString())
+            return space.toRgb(doubleArrayOf(60.0, 20.0, -30.0))
+        }
+        val want = colour(-100.0, 100.0, -100.0, 100.0)
+        for (range in listOf(doubleArrayOf(), doubleArrayOf(100.0, -100.0, 100.0, -100.0), doubleArrayOf(-100.0, 100.0, 127.0, -128.0), doubleArrayOf(10.0), doubleArrayOf(-100.0, 100.0))) {
+            val c = colour(*range)
+            assertTrue(abs(c.r - want.r) + abs(c.g - want.g) + abs(c.b - want.b) < 0.01, "${range.toList()}: $c and $want")
+        }
+    }
 }

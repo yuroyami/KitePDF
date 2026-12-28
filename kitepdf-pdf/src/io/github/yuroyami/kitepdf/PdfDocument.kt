@@ -199,18 +199,26 @@ public class PdfDocument private constructor(
     /** How many pages keep their content or text now, for a test. */
     internal val pagesHoldingCaches: Int get() = lock.withLock { pagesWithCaches.size }
 
+    /** About how many bytes those pages keep, for a test. */
+    internal val pageCacheBytes: Long get() = lock.withLock { pagesWithCaches.sumOf { it.cachedBytes() } }
+
     /**
-     * Notes that [page] keeps its decoded content or its text now. Past [PAGES_WITH_CACHES] pages,
-     * the one used longest ago drops them, so a search or a reader that stops on each page of a
+     * Notes that [page] keeps its decoded content or its text now. Past [PAGES_WITH_CACHES] pages or
+     * [PAGE_CACHE_BYTES] bytes, those used longest ago drop them, but never [page] itself, so a search or a reader that stops on each page of a
      * long document holds a few pages' text, not every page's.
      */
     internal fun pageCachesFilled(page: PdfPage) {
         val dropped = lock.withLock {
             pagesWithCaches.remove(page)
             pagesWithCaches.add(page)
-            if (pagesWithCaches.size > PAGES_WITH_CACHES) pagesWithCaches.removeAt(0) else null
+            var bytes = pagesWithCaches.sumOf { it.cachedBytes() }
+            var gone = 0
+            while (gone < pagesWithCaches.lastIndex && (pagesWithCaches.size - gone > PAGES_WITH_CACHES || bytes > PAGE_CACHE_BYTES)) {
+                bytes -= pagesWithCaches[gone++].cachedBytes()
+            }
+            pagesWithCaches.subList(0, gone).let { out -> out.toList().also { out.clear() } }
         }
-        dropped?.dropCaches()
+        for (old in dropped) old.dropCaches()
     }
 
     /**
@@ -2094,6 +2102,9 @@ private class ResolutionLimitException(message: String) : RuntimeException(messa
 
 /** How many pages keep their decoded content and text at once (#819). */
 private const val PAGES_WITH_CACHES = 32
+
+/** The bytes of decoded content and text those pages keep together, past which the ones used longest ago drop theirs. */
+internal const val PAGE_CACHE_BYTES: Long = 16L shl 20
 
 /** The bytes of stream objects a document keeps resolved, past which the first resolved leave (#820). */
 private const val OBJECT_STREAM_BYTES: Long = 32L shl 20

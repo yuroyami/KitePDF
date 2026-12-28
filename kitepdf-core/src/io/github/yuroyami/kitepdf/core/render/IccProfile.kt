@@ -109,8 +109,11 @@ public class IccProfile internal constructor(
         val s = source ?: return this
         val slot = 2 * intent.ordinal + if (blackPointCompensation) 1 else 0
         renderings[slot]?.let { return it }
-        val plan = s.plan(intent, blackPointCompensation)
-        val built = if (plan == s.defaultPlan) this else s.build(plan, root = this) ?: this
+        // What this profile cannot give for the intent, it gives as for the default one.
+        val built = runCatching {
+            val plan = s.plan(intent, blackPointCompensation)
+            if (plan == s.defaultPlan) this else s.build(plan, root = this)
+        }.getOrNull() ?: this
         renderings[slot] = built
         return built
     }
@@ -148,7 +151,7 @@ public class IccProfile internal constructor(
         public fun parse(bytes: ByteArray): IccProfile? {
             val key = ProfileKey(bytes.size, fnv64(bytes))
             cacheLock.withLock { if (key in cache) return cache.getValue(key).also { cache.remove(key); cache[key] = it } }
-            val profile = parseUncached(bytes)
+            val profile = runCatching { parseUncached(bytes) }.getOrNull()
             cacheLock.withLock {
                 cache[key] = profile
                 if (cache.size > CACHED_PROFILES) cache.remove(cache.keys.first())

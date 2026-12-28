@@ -98,4 +98,36 @@ class AwtSubpathTest {
         assertPixel(0x00AA00, image, 18, 50)
         assertPixel(0x0000EE, image, 50, 18)
     }
+
+    /** A curve that leads far off the surface costs no more than one on it. */
+    @Test
+    fun a_curve_to_a_far_point_is_drawn_in_time() {
+        fun path(x: Double, y: Double) = KitePath.Builder().apply { moveTo(10.0, 10.0); curveTo(38.0, 37.0, x, y, 40.0, 70.0) }.build()
+        val black = RgbColor(0.0, 0.0, 0.0)
+        val ways = mapOf<String, (KiteCanvas, KitePath) -> Unit>(
+            "fill" to { c, p -> c.fillPath(p, KiteMatrix.IDENTITY, black, false) },
+            "stroke" to { c, p -> c.strokePath(p, KiteMatrix.IDENTITY, black, 2.0) },
+            "dashes" to { c, p -> c.strokePath(p, KiteMatrix.IDENTITY, black, 2.0, dashArray = listOf(5.0, 3.0)) },
+            "clip" to { c, p ->
+                c.pushClip(p, KiteMatrix.IDENTITY, false)
+                c.fillPath(KitePath.Builder().apply { moveTo(0.0, 0.0); lineTo(100.0, 0.0); lineTo(100.0, 100.0); lineTo(0.0, 100.0); close() }.build(), KiteMatrix.IDENTITY, black, false)
+                c.popClip()
+            },
+        )
+        for ((way, paint) in ways) {
+            draw { paint(it, path(1e6, 40.0)) }
+            for (power in 6..19) for (sign in listOf(1.0, -1.0)) for (diagonal in listOf(false, true)) {
+                val x = sign * Math.pow(10.0, power.toDouble())
+                val start = System.nanoTime()
+                val image = draw { paint(it, path(x, if (diagonal) x else 40.0)) }
+                val took = (System.nanoTime() - start) / 1_000_000
+                kotlin.test.assertTrue(took < 1_000, "$way with $x took $took ms")
+                // The part on the surface looks the same however far the curve goes: it leaves at the right near y = 25.
+                if (sign > 0 && !diagonal && way != "dashes") {
+                    val ink = (0 until 100).count { image.getRGB(90, it) and 0xFFFFFF != 0xFFFFFF }
+                    kotlin.test.assertTrue(ink in 1..98, "$way with $x has $ink rows of ink at x = 90")
+                }
+            }
+        }
+    }
 }

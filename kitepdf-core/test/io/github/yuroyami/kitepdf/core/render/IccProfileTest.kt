@@ -352,4 +352,53 @@ class IccProfileTest {
         )
         assertTrue(!IccProfile.parse(rgbProfile(2.2, wide))!!.isIdentity, "AdobeRGB really does change colours")
     }
+
+    @Test
+    fun a_table_out_of_bounds_counts_as_missing_for_every_intent() {
+        val whole = rgbProfile(2.2, srgbColorants)
+        val colour = doubleArrayOf(0.2, 0.4, 0.9)
+        val want = IccProfile.parse(whole)!!.toRgb(colour)
+        /** [whole] with a table for the saturation intent, whose entry in the tag table is [off] and [len] when given. */
+        fun damaged(table: ByteArray, off: Int? = null, len: Int? = null): ByteArray {
+            val names = listOf("rXYZ", "gXYZ", "bXYZ", "rTRC", "gTRC", "bTRC", "wtpt")
+            val tags = names.indices.map { i ->
+                val at = 132 + 12 * i
+                val start = IccProfile.u32(whole, at + 4).toInt()
+                names[i] to whole.copyOfRange(start, start + IccProfile.u32(whole, at + 8).toInt())
+            }
+            val out = assemble("RGB ", tags + listOf("A2B2" to table))
+            val at = 132 + 12 * names.size
+            if (off != null) u32(out, at + 4, off)
+            if (len != null) u32(out, at + 8, len)
+            return out
+        }
+        fun mAB(vararg offsets: Int) = ByteArray(200).also { b ->
+            "mAB ".forEachIndexed { i, c -> b[i] = c.code.toByte() }
+            b[8] = 3; b[9] = 3
+            offsets.forEachIndexed { i, v -> u32(b, 12 + 4 * i, v) }
+            for (k in 0 until 3) "curv".forEachIndexed { i, c -> b[32 + 12 * k + i] = c.code.toByte() }
+        }
+        val far = 0xF0000000.toInt()
+        val files = mapOf(
+            "far past the end" to damaged(ByteArray(40), off = 500_000),
+            "a sum past an Int" to damaged(ByteArray(40), off = 0x7FFFFFF0, len = 0x7FFFFFF0),
+            "far B curves" to damaged(mAB(far)),
+            "a far matrix" to damaged(mAB(32, far)),
+            "far M curves" to damaged(mAB(32, 0, far)),
+            "a far grid" to damaged(mAB(32, 0, 0, far)),
+            "far A curves" to damaged(mAB(32, 0, 0, 0, far)),
+        )
+        for ((name, file) in files) {
+            val profile = assertNotNull(IccProfile.parse(file), name)
+            for (intent in KiteRenderingIntent.entries) for (compensated in listOf(false, true)) {
+                if (intent == KiteRenderingIntent.AbsoluteColorimetric) { profile.forRendering(intent, compensated).toRgb(colour); continue }
+                assertEquals(want, profile.forRendering(intent, compensated).toRgb(colour), "$name, $intent")
+            }
+            val image = KiteImageData(
+                1, 1, 8, "DeviceRGB", KiteImageData.Kind.RAW, ByteArray(0),
+                pixelBytes = byteArrayOf(10, 20, 30), resolvedColorSpace = KiteColorSpace.DeviceRGB,
+            )
+            image.withIccProfile(file)
+        }
+    }
 }

@@ -71,7 +71,8 @@ internal class IccSource private constructor(
     private fun table(name: String): IccLut? = tablesLock.withLock {
         tables.getOrPut(name) {
             val lab = pcsIsLab ?: return@getOrPut null
-            tags[name]?.let { (off, len) -> IccLut.read(bytes, off, len, atoB = true, pcsIsLab = lab) }
+            // A table that cannot be read counts as missing.
+            tags[name]?.let { (off, len) -> runCatching { IccLut.read(bytes, off, len, atoB = true, pcsIsLab = lab) }.getOrNull() }
                 ?.takeIf { it.inputs == components && it.outputs == 3 }
         }
     }
@@ -206,7 +207,7 @@ internal class IccSource private constructor(
                 if (at + 12 > bytes.size) return null
                 val off = u32(bytes, at + 4).toInt()
                 val len = u32(bytes, at + 8).toInt()
-                if (off < 0 || len < 0 || off + len > bytes.size) continue
+                if (off < 0 || len < 0 || off.toLong() + len > bytes.size) continue
                 tags[tag(bytes, at)] = off to len
             }
             val pcsIsLab = when (tag(bytes, 20)) {

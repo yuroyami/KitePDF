@@ -7,8 +7,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- `PdfEditor.redactHits` redacts what a search found. `PdfPage.displayToPage` and `pageToDisplay` convert a rectangle
+  between display space, which a search hit counts in, and the user space of the page, which the editor counts in.
+
 ### Fixed
 
+- `removeAnnotation` takes the popup of a comment along, and a widget takes its field out of the form.
+- A form loses `/XFA` once a field of it is redacted, removed, flattened or gets a new value.
+- An image blanked by a redaction keeps only the entries that draw it, and a redacted page loses its metadata.
+- A removed page takes the text of its structure elements out of a tagged PDF.
+- Damaged PDF, FDF, ICC and Type 1 data opens and draws in time, and a Lab colour with a reversed range draws.
+- `AwtCanvas` draws a curve that leads far off the page in time, and an SVG path that does not start with a move draws
+  nothing.
+- The decoded content and text that the pages of a PDF keep have a limit of 16 MB.
 - A Tibetan mark that the font splits into two parts stands under the mark before it again, not on the letter (#1474).
 - A line of a book breaks at a `<wbr>` (#1472).
 - A `translateZ()` in a `preserve-3d` box moves it, the depth of `transform-origin` counts, and a box scaled to no

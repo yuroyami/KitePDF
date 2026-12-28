@@ -52,6 +52,56 @@ internal object PdfRepair {
     private const val MAX_GEN = 65_535
 
     /**
+     * Gives the first "endstream" at or after an offset of the file of [bytes], or -1. All of them are found in
+     * one pass, so a stream whose /Length is missing or wrong finds its end by a binary search instead of a
+     * scan of the rest of the file (#966).
+     */
+    internal fun endstreamFinder(bytes: ByteReader): (Long) -> Long {
+        val endstreams = keywordOffsets(bytes, ENDSTREAM)
+        return { from ->
+            var lo = 0
+            var hi = endstreams.size
+            while (lo < hi) { val mid = (lo + hi) ushr 1; if (endstreams[mid] < from) lo = mid + 1 else hi = mid }
+            if (lo < endstreams.size) endstreams[lo] else -1L
+        }
+    }
+
+    /** What the parses of one repair may read all together before each of them ends at the object after it. */
+    internal class ReadBudget(size: Long) {
+        var left: Long = 4 * size + (1L shl 20)
+    }
+
+    /**
+     * What [parse] reads at [start] of the file of [r], or null when that fails. A string or a comment
+     * without an end runs to the end of the file, so a file of many such objects was read once for each
+     * of them. Once [budget] is spent, an object is read from a copy that ends where [next] says the
+     * next one stands, and from the file only when that copy has a whole dictionary before `stream`.
+     */
+    internal fun readWithin(budget: ReadBudget, r: ByteReader, start: Long, next: () -> Long, parse: (ByteReader) -> PdfObject): PdfObject? {
+        if (budget.left <= 0) {
+            r.seek(start)
+            val end = next().let { if (it < 0) r.sizeLong else it }
+            val piece = r.readBytes(minOf(end - start, MAX_PIECE).toInt())
+            val stream = ByteReader(piece).let { p ->
+                var at = p.indexOf(STREAM, 0)
+                // The keyword follows the dictionary, and a name such as /ObjStream has the word too.
+                while (at > 0 && piece[at - 1] != '>'.code.toByte() && !Lexer.isWhitespace(piece[at - 1].toInt() and 0xFF)) at = p.indexOf(STREAM, at + 1)
+                at
+            }
+            val whole = runCatching { parse(ByteReader(if (stream < 0) piece else piece.copyOf(stream))) }.getOrNull()
+            if (whole == null || stream < 0) return whole
+        }
+        val value = runCatching { r.seek(start); parse(r) }.getOrNull()
+        budget.left -= r.posLong() - start
+        return value
+    }
+
+    private val STREAM = "stream".encodeToByteArray()
+
+    /** The longest object without a stream that a repair out of budget reads. */
+    private const val MAX_PIECE = 16L shl 20
+
+    /**
      * [decryptStream], when given, decrypts an object stream before its members are read (#793).
      * The scan reads [reader]'s file through forks of it, so a file opened from a source is read
      * a window at a time, and with [streamsOnDemand] its streams are not copied (#906).
@@ -62,6 +112,7 @@ internal object PdfRepair {
         decryptStream: ((Long, Int, PdfStream) -> PdfStream)? = null,
     ): RepairedFile {
         val bytes = reader.fork()
+        val budget = ReadBudget(bytes.sizeLong)
         val entries = HashMap<Long, XrefEntry>()
         val objStreamNums = LinkedHashSet<Long>()
 
@@ -75,15 +126,7 @@ internal object PdfRepair {
         var id: PdfObject? = null
         var info: PdfObject? = null
 
-        // Every "endstream" of the file, found in one pass, so a stream whose /Length is missing or
-        // wrong finds its end by a binary search instead of a scan of the rest of the file (#966).
-        val endstreams = keywordOffsets(bytes, ENDSTREAM)
-        val endstreamAfter = { from: Long ->
-            var lo = 0
-            var hi = endstreams.size
-            while (lo < hi) { val mid = (lo + hi) ushr 1; if (endstreams[mid] < from) lo = mid + 1 else hi = mid }
-            if (lo < endstreams.size) endstreams[lo] else -1L
-        }
+        val endstreamAfter = endstreamFinder(bytes)
 
         // ── Pass 1: find every "N G obj" header. ───────────────────────────
         var search = 0L
@@ -98,10 +141,9 @@ internal object PdfRepair {
             // that parses is kept, as MuPDF's pdf_repair_xref keeps it: a later copy cut off by a
             // partial download replaced the complete one before it, and the page went blank (#811).
             val r = reader.fork()
-            val obj = runCatching {
-                r.seek(headerStart)
-                Parser(Lexer(r), endstreamAfter = endstreamAfter, streamsOnDemand = streamsOnDemand).readIndirectObject().value
-            }.getOrNull() ?: continue
+            val obj = readWithin(budget, r, headerStart, { indexOfToken(bytes, OBJ, search) }) { from ->
+                Parser(Lexer(from), endstreamAfter = endstreamAfter.takeIf { from === r }, streamsOnDemand = streamsOnDemand && from === r).readIndirectObject().value
+            } ?: continue
             entries[num] = XrefEntry.InUse(num, gen, headerStart)
             // The scan resumes after a stream it parsed, as MuPDF's pdf_repair_xref does, so the
             // bytes of one stream are read once, however many objects follow it.
@@ -132,11 +174,9 @@ internal object PdfRepair {
             val t = indexOfToken(bytes, TRAILER, tsearch)
             if (t < 0) break
             tsearch = t + TRAILER.size
-            val dict = runCatching {
-                val r = reader.fork()
-                r.seek(t + TRAILER.size)
-                Parser(Lexer(r)).readObject() as? PdfDictionary
-            }.getOrNull() ?: continue
+            val dict = readWithin(budget, reader.fork(), t + TRAILER.size, { indexOfToken(bytes, TRAILER, tsearch) }) {
+                Parser(Lexer(it)).readObject()
+            } as? PdfDictionary ?: continue
             dict["Root"]?.let { trailerRoots.add(it) }
             dict["Encrypt"]?.let { encrypt = it }
             dict["ID"]?.let { id = it }

@@ -90,7 +90,7 @@ suspend fun addTitlePage(builder: PdfBuilder) {
 
 ## Coordinates
 
-The origin (0, 0) is the bottom-left corner of the page. X grows to the right and y grows up, in points. So text drawn at y = 700 on a US Letter page has its baseline 700 points above the bottom edge, or 92 points below the top edge.
+Positions are in the user space of the page. On a page that `PdfBuilder` makes, the origin (0, 0) is the bottom-left corner. X grows to the right and y grows up, in points. A page of an existing file can start at another point, or be cropped or rotated, and then the corner you see is not (0, 0): see [redaction](editing.md#redaction) for how to convert. So text drawn at y = 700 on a US Letter page has its baseline 700 points above the bottom edge, or 92 points below the top edge.
 
 To measure from the top, as on Android or on the web, subtract from the height of the page:
 

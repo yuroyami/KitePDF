@@ -3569,6 +3569,8 @@ public class SvgImage private constructor(
             while (t.hasCmd()) {
                 val cmd = t.cmd()
                 val rel = cmd.isLowerCase()
+                // Path data that does not start with a moveto is in error from its start (SVG 2, 9.3.2 and 9.5.4).
+                if (!begun && cmd.uppercaseChar() != 'M') throw PathEnd
                 when (cmd.uppercaseChar()) {
                     'M' -> {
                         var first = true
@@ -3614,7 +3616,7 @@ public class SvgImage private constructor(
                     }
                     // A figure may go on after a z without an m. It starts where the closed one did, and a z closes
                     // it too (SVG 2, 9.3.4; #1419).
-                    'Z' -> if (begun && prev.uppercaseChar() != 'Z') { b.close(); cx = sx; cy = sy }
+                    'Z' -> if (prev.uppercaseChar() != 'Z') { b.close(); cx = sx; cy = sy }
                     // An unknown command is in error, and ends the path (SVG 2, 9.5.4).
                     else -> throw PathEnd
                 }

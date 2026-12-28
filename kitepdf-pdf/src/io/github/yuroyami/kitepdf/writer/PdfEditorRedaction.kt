@@ -257,17 +257,34 @@ private fun PdfEditor.blankedImage(image: PdfStream, rects: List<KiteRectangle>)
     val dict = image.dict
     if (runCatching { dict["Mask"]?.resolve(effective) }.getOrNull() is PdfStream) return null
     val samples = ImagePixelRedaction.blank(image, effective, rects) ?: return null
-    val extra = LinkedHashMap(extraFrom(dict))
+    val extra = drawnEntriesOf(dict)
     extra["BitsPerComponent"] = PdfInt(samples.bitsPerComponent.toLong())
     val mask = runCatching { dict["SMask"]?.resolve(effective) }.getOrNull()
     if (dict["SMask"] != null && mask !is PdfName) {
         val maskStream = mask as? PdfStream ?: return null
         val maskSamples = ImagePixelRedaction.blank(maskStream, effective, rects, softMask = true) ?: return null
-        val maskExtra = LinkedHashMap(extraFrom(maskStream.dict))
+        val maskExtra = drawnEntriesOf(maskStream.dict)
         maskExtra["BitsPerComponent"] = PdfInt(maskSamples.bitsPerComponent.toLong())
         extra["SMask"] = addObject(PdfStreams.flate(maskSamples.bytes, maskExtra))
     }
     return addObject(PdfStreams.flate(samples.bytes, extra))
+}
+
+/**
+ * The entries of the image [dict] that say how to draw its samples (ISO 32000-1, 8.9.5.1, Table 89). A
+ * list of what stays, since any other entry can hold the picture as it was before the redaction.
+ */
+private fun drawnEntriesOf(dict: PdfDictionary): LinkedHashMap<String, PdfObject> =
+    dict.map.filterKeysTo(LinkedHashMap()) { it in DRAWN_IMAGE_KEYS }
+
+private val DRAWN_IMAGE_KEYS = setOf(
+    "Type", "Subtype", "Width", "Height", "ColorSpace", "BitsPerComponent", "Decode", "Intent", "Interpolate",
+    "SMask", "Matte", "Mask", "OC", "StructParent",
+)
+
+private inline fun <K, V> Map<K, V>.filterKeysTo(into: LinkedHashMap<K, V>, keep: (K) -> Boolean): LinkedHashMap<K, V> {
+    for ((k, v) in this) if (keep(k)) into[k] = v
+    return into
 }
 
 /** What redacting the soft mask groups of a stream gives: the `gs` operands to repoint, and the ExtGStates to add. */
@@ -451,7 +468,7 @@ internal fun PdfEditor.redactFormXObject(
         // Keep every non-encoding dict entry (/BBox, /Matrix, /Group, /Type,
         // /Subtype) intact, prune the XObjects nothing draws any more so the GC
         // takes their streams, and add the clones the nested descent minted.
-        // A redacted form loses its page-piece data, which the editor cannot redact (#1011).
+        // A redacted form loses its page-piece data and its metadata, which the editor cannot redact (#1011).
         var newDict = prunePageResourceXObjects(
             withoutKeys(stream.dict, UNREDACTABLE_KEYS), engine.droppedImageNames, engine.survivingImageNames,
         )
@@ -1008,8 +1025,8 @@ internal class SaveRestoreWrap(val open: String, val close: String) {
     }
 }
 
-/** What a redacted page or form loses, as the editor cannot redact it: its thumbnail and its page-piece data (#1011). */
-internal val UNREDACTABLE_KEYS: List<String> = listOf("Thumb", "PieceInfo")
+/** What a redacted page or form loses, as the editor cannot redact it: its thumbnail, its page-piece data and its metadata (#1011). */
+internal val UNREDACTABLE_KEYS: List<String> = listOf("Thumb", "PieceInfo", "Metadata")
 
 /** [dict] without [keys]. */
 internal fun withoutKeys(dict: PdfDictionary, keys: List<String>): PdfDictionary =
@@ -1258,6 +1275,61 @@ internal fun PdfEditor.stripStructureText(pageDict: PdfDictionary, mcids: Set<In
         }
     }
 }
+
+/**
+ * Takes the text off the structure elements that stood for the pages [removed], object numbers of pages
+ * that left the document. An element whose content was all on those pages keeps only what the shape of the
+ * tree needs. One with content on other pages too loses `/ActualText`, which repeats the words of all of it.
+ */
+internal fun PdfEditor.stripStructureOfPages(removed: Set<Long>) {
+    val rootRef = (trailerOverrides["Root"] ?: base.trailer["Root"]) as? PdfReference ?: return
+    val catalog = effectiveObject(rootRef.objectNumber) as? PdfDictionary ?: return
+    val tree = runCatching { catalog.getDict("StructTreeRoot", effective) }.getOrNull() ?: return
+
+    /** An element on the walk: whether content of it was seen on a page that went, and on one that stays. */
+    class Visit(val ref: PdfReference?, val dict: PdfDictionary, val page: Long?, val parent: Visit?) {
+        var gone = false
+        var stays = false
+        val kids = when (val k = runCatching { dict["K"]?.resolve(effective) }.getOrNull()) {
+            is io.github.yuroyami.kitepdf.core.parser.PdfArray -> k.items
+            null -> emptyList()
+            else -> listOf(dict["K"]!!)
+        }
+        var next = 0
+        fun content(on: Long?) { if (on != null && on in removed) gone = true else stays = true }
+    }
+    fun pageOf(dict: PdfDictionary) = (dict["Pg"] as? PdfReference)?.objectNumber
+
+    val seen = HashSet<Long>()
+    val open = ArrayList<Visit>().apply { add(Visit(null, tree, null, null)) }
+    while (open.isNotEmpty()) {
+        val at = open.last()
+        if (at.next < at.kids.size) {
+            val kid = at.kids[at.next++]
+            when (val value = runCatching { kid.resolve(effective) }.getOrNull()) {
+                is PdfInt -> at.content(at.page)
+                is PdfDictionary -> when (runCatching { (value["Type"]?.resolve(effective) as? PdfName)?.value }.getOrNull()) {
+                    "MCR", "OBJR" -> at.content(pageOf(value) ?: at.page)
+                    else -> if (kid !is PdfReference || seen.add(kid.objectNumber)) {
+                        open.add(Visit(kid as? PdfReference, value, pageOf(value) ?: at.page, at))
+                    }
+                }
+                else -> {}
+            }
+            continue
+        }
+        open.removeAt(open.lastIndex)
+        // An element without content stands for something on its own page.
+        if (!at.gone && !at.stays && at.kids.isEmpty()) at.content(at.page)
+        at.parent?.let { if (at.gone) it.gone = true; if (at.stays) it.stays = true }
+        if (!at.gone || at.ref == null) continue
+        val left = if (at.stays) at.dict.map.filterKeys { it != "ActualText" } else at.dict.map.filterKeys { it in STRUCTURE_SHAPE_KEYS }
+        if (left.size != at.dict.map.size) updateObject(at.ref, PdfDictionary(LinkedHashMap(left)))
+    }
+}
+
+/** The entries of a structure element that place it in the tree (ISO 32000-1, 14.7.2, Table 323). */
+private val STRUCTURE_SHAPE_KEYS = setOf("Type", "S", "P", "K", "Pg", "ID", "R")
 
 /**
  * How far each font of [resources] reaches below and above its baseline, in ems, where its box

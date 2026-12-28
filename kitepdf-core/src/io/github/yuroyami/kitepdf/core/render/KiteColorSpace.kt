@@ -277,9 +277,16 @@ public sealed class KiteColorSpace {
      */
     public class Lab(
         private val whitePoint: DoubleArray,
-        private val rangeAB: DoubleArray,
+        rangeAB: DoubleArray,
     ) : KiteColorSpace() {
         override val componentCount: Int = 3
+        /** The /Range in order. A reversed pair is turned round, and a range that lacks a number counts as absent. */
+        private val rangeAB: DoubleArray =
+            if (rangeAB.size < 4 || rangeAB.any { it.isNaN() }) doubleArrayOf(-100.0, 100.0, -100.0, 100.0)
+            else doubleArrayOf(
+                minOf(rangeAB[0], rangeAB[1]), maxOf(rangeAB[0], rangeAB[1]),
+                minOf(rangeAB[2], rangeAB[3]), maxOf(rangeAB[2], rangeAB[3]),
+            )
         private val srgb = XyzToSrgb(whitePoint)
         override fun toRgb(components: DoubleArray): RgbColor {
             val L = components.getOrElse(0) { 0.0 }.coerceIn(0.0, 100.0)
@@ -452,10 +459,8 @@ public sealed class KiteColorSpace {
                 DoubleArray(3) { i -> (wpArr.getOrNull(i) as? PdfReal)?.value
                     ?: (wpArr.getOrNull(i) as? PdfInt)?.value?.toDouble() ?: 1.0 }
             } ?: doubleArrayOf(0.9505, 1.0, 1.089)   // D65 default
-            val range = params?.getArray("Range")?.let { rArr ->
-                DoubleArray(4) { i -> (rArr.getOrNull(i) as? PdfReal)?.value
-                    ?: (rArr.getOrNull(i) as? PdfInt)?.value?.toDouble() ?: 0.0 }
-            } ?: doubleArrayOf(-100.0, 100.0, -100.0, 100.0)
+            val range = params?.getArray("Range")?.mapNotNull { (it as? PdfReal)?.value ?: (it as? PdfInt)?.value?.toDouble() }
+                ?.toDoubleArray() ?: DoubleArray(0)
             return Lab(wp, range)
         }
 

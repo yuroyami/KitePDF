@@ -23,7 +23,8 @@ import kotlin.math.min
 /**
  * An annotation for [PdfEditor.addAnnotation] to add to a page (ISO 32000-1, 12.5). Each one is
  * written with its own `/AP` appearance stream, so another viewer draws it as KitePDF does.
- * Coordinates are in the page's default user space, as a [PdfAnnotation] reads them.
+ * Coordinates are in the page's default user space, as a [PdfAnnotation] reads them. A search hit is in
+ * display space: [PdfPage.displayToPage][io.github.yuroyami.kitepdf.PdfPage.displayToPage] turns its quads.
  *
  * [contents] is the text of the annotation, or for one that shows no text, a description of it
  * (12.5.2, Table 164, `/Contents`), which a screen reader can say.
@@ -35,7 +36,7 @@ public sealed class PdfNewAnnotation {
     /**
      * A text markup annotation over the quadrilaterals [quadPoints]: eight numbers per quad, in
      * the order `/QuadPoints` keeps them, upper left, upper right, lower left, lower right
-     * (12.5.6.10, Table 179), as [PdfAnnotation.quadPoints] and a search hit give them.
+     * (12.5.6.10, Table 179), as [PdfAnnotation.quadPoints] gives them.
      */
     public sealed class TextMarkup : PdfNewAnnotation() {
         public abstract val quadPoints: List<Double>

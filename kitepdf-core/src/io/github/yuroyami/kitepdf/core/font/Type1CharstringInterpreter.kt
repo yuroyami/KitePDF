@@ -239,7 +239,7 @@ internal class Type1CharstringInterpreter(
                 val otherSubr = stack.removeLast().toInt()
                 val n = stack.removeLast().toInt()
                 val args = mutableListOf<Double>()
-                repeat(n) { if (stack.isNotEmpty()) args.add(0, stack.removeLast()) }
+                repeat(minOf(n, stack.size)) { args.add(0, stack.removeLast()) }
                 handleOtherSubr(otherSubr, args)
             }
             17 -> {                                    // pop: moves PS stack top → charstring stack

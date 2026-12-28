@@ -1003,6 +1003,7 @@ public final class io/github/yuroyami/kitepdf/PdfOutline$Companion {
 public final class io/github/yuroyami/kitepdf/PdfPage : io/github/yuroyami/kitepdf/core/KitePage {
 	public final fun annotationArea (Lio/github/yuroyami/kitepdf/PdfAnnotation;)Lio/github/yuroyami/kitepdf/core/KiteRectangle;
 	public fun displayToDeviceBase ()Lio/github/yuroyami/kitecanvas/vector/KiteMatrix;
+	public final fun displayToPage (Lio/github/yuroyami/kitepdf/core/KiteRectangle;)Lio/github/yuroyami/kitepdf/core/KiteRectangle;
 	public fun extractText ()Ljava/lang/String;
 	public final fun fieldText (Lio/github/yuroyami/kitepdf/PdfWidgetHit;Ljava/lang/String;Lio/github/yuroyami/kitepdf/PdfFormState;)Lio/github/yuroyami/kitepdf/PdfFieldText;
 	public static synthetic fun fieldText$default (Lio/github/yuroyami/kitepdf/PdfPage;Lio/github/yuroyami/kitepdf/PdfWidgetHit;Ljava/lang/String;Lio/github/yuroyami/kitepdf/PdfFormState;ILjava/lang/Object;)Lio/github/yuroyami/kitepdf/PdfFieldText;
@@ -1043,6 +1044,7 @@ public final class io/github/yuroyami/kitepdf/PdfPage : io/github/yuroyami/kitep
 	public fun isSizeKnown ()Z
 	public fun loadContent ()V
 	public final fun pageToDeviceBase ()Lio/github/yuroyami/kitecanvas/vector/KiteMatrix;
+	public final fun pageToDisplay (Lio/github/yuroyami/kitepdf/core/KiteRectangle;)Lio/github/yuroyami/kitepdf/core/KiteRectangle;
 	public fun readingOrder ()Ljava/util/List;
 	public final fun renderAnnotationsForPrint (Lio/github/yuroyami/kitepdf/core/render/KiteCanvas;Lio/github/yuroyami/kitecanvas/vector/KiteMatrix;Lio/github/yuroyami/kitepdf/PdfFormState;Lkotlin/jvm/functions/Function1;)V
 	public static synthetic fun renderAnnotationsForPrint$default (Lio/github/yuroyami/kitepdf/PdfPage;Lio/github/yuroyami/kitepdf/core/render/KiteCanvas;Lio/github/yuroyami/kitecanvas/vector/KiteMatrix;Lio/github/yuroyami/kitepdf/PdfFormState;Lkotlin/jvm/functions/Function1;ILjava/lang/Object;)V
@@ -1968,6 +1970,8 @@ public final class io/github/yuroyami/kitepdf/writer/PdfEditor {
 	public final fun insertPageAt (ILio/github/yuroyami/kitepdf/core/parser/PdfReference;)V
 	public final fun mergeDocument (Lio/github/yuroyami/kitepdf/PdfDocument;)V
 	public final fun mergeDocument (Lio/github/yuroyami/kitepdf/PdfDocument;Ljava/lang/String;)V
+	public final fun redactHits (Lio/github/yuroyami/kitepdf/PdfPage;Ljava/util/List;Lio/github/yuroyami/kitepdf/writer/RedactImages;)V
+	public static synthetic fun redactHits$default (Lio/github/yuroyami/kitepdf/writer/PdfEditor;Lio/github/yuroyami/kitepdf/PdfPage;Ljava/util/List;Lio/github/yuroyami/kitepdf/writer/RedactImages;ILjava/lang/Object;)V
 	public final fun redactRegion (Lio/github/yuroyami/kitepdf/PdfPage;Lio/github/yuroyami/kitepdf/core/KiteRectangle;)V
 	public final fun redactRegion (Lio/github/yuroyami/kitepdf/PdfPage;Lio/github/yuroyami/kitepdf/core/KiteRectangle;Lio/github/yuroyami/kitepdf/writer/RedactImages;)V
 	public final fun redactRegions (Lio/github/yuroyami/kitepdf/PdfPage;Ljava/util/List;)V

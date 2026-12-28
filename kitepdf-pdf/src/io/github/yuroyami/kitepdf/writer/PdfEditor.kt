@@ -9,6 +9,7 @@ import io.github.yuroyami.kitepdf.core.KiteRawApi
 import io.github.yuroyami.kitepdf.PdfFormField
 import io.github.yuroyami.kitepdf.PdfPage
 import io.github.yuroyami.kitepdf.core.KiteRectangle
+import io.github.yuroyami.kitepdf.core.KiteSearchHit
 import io.github.yuroyami.kitepdf.content.ContentStreamParser
 import io.github.yuroyami.kitepdf.content.Operation
 import io.github.yuroyami.kitepdf.core.ByteArrayBuilder
@@ -597,8 +598,13 @@ public class PdfEditor internal constructor(
 
     /**
      * Removes the annotation [annotation] from [page]'s `/Annots`, and returns false when the
-     * page does not list it (#638). The annotation's objects stay in the file, unreferenced, as
-     * an incremental update keeps them; [saveRewritten] leaves them out.
+     * page does not list it (#638). Its popup goes with it, and so does a reply that only gives it
+     * a review state (ISO 32000-1, 12.5.6.3). Another reply stays, as a comment of its own: it
+     * loses `/IRT`. A widget takes its field out of the form, or only itself out of a field that
+     * has other widgets.
+     *
+     * [saveRewritten] leaves out what was removed, whatever still names it. An incremental update
+     * keeps the original bytes of the file, so the annotation can still be read from them.
      */
     public fun removeAnnotation(page: PdfPage, annotation: PdfReference): Boolean = removeAnnotation(pageReference(page), annotation)
 
@@ -607,11 +613,77 @@ public class PdfEditor internal constructor(
         val pageRef = page
         val pageDict = effectivePageDict(pageRef)
         val existing = (pageDict["Annots"]?.resolve(effective) as? io.github.yuroyami.kitepdf.core.parser.PdfArray)?.items ?: return false
-        val kept = existing.filter { it != annotation }
-        if (kept.size == existing.size) return false
+        if (existing.none { it == annotation }) return false
+        fun dictOf(item: PdfObject) = runCatching { item.resolve(effective) }.getOrNull() as? PdfDictionary
+        fun number(dict: PdfDictionary, key: String) = (dict[key] as? PdfReference)?.objectNumber
+
+        // The popup of a comment that goes, and the review states of one, which can have both in turn.
+        val gone = LinkedHashSet<Long>()
+        val waiting = ArrayDeque(listOf(annotation.objectNumber))
+        while (waiting.isNotEmpty()) {
+            val at = waiting.removeFirst()
+            if (!gone.add(at)) continue
+            for (item in existing) {
+                val dict = (item as? PdfReference)?.let(::dictOf) ?: continue
+                val popup = dict.getName("Subtype", effective) == "Popup" && number(dict, "Parent") == at
+                if (popup || (dict["StateModel"] != null && number(dict, "IRT") == at)) waiting.add(item.objectNumber)
+            }
+            val popup = dictOf(PdfReference(at, 0))?.get("Popup") as? PdfReference ?: continue
+            if (dictOf(popup)?.getName("Subtype", effective) == "Popup") waiting.add(popup.objectNumber)
+        }
+        val kept = existing.filter { (it as? PdfReference)?.objectNumber !in gone }
+        val removed = existing.filterIsInstance<PdfReference>().filter { it.objectNumber in gone }
         updateObject(pageRef, withEntry(pageDict, "Annots", io.github.yuroyami.kitepdf.core.parser.PdfArray(kept)))
+        for (item in kept) {
+            val ref = item as? PdfReference ?: continue
+            val dict = dictOf(ref) ?: continue
+            val keys = buildList {
+                if (number(dict, "IRT") in gone) { add("IRT"); add("RT") }
+                if (number(dict, "Popup") in gone) add("Popup")
+            }
+            if (keys.isNotEmpty()) updateObject(ref, withoutKeys(dict, keys))
+        }
+        removedAnnotations += gone
+        val widgets = removed.filter { dictOf(it)?.getName("Subtype", effective) == "Widget" }
+        if (widgets.isNotEmpty() && listedAnnotations(widgets.mapTo(HashSet()) { it.objectNumber }).isEmpty()) {
+            detachRedactedFields(widgets)
+            dropXfa()
+            dropEmptyForm()
+        }
         return true
     }
+
+    /** What [removeAnnotation] took off a page, by object number. A rewrite leaves out those that no page lists. */
+    private val removedAnnotations = HashSet<Long>()
+
+    /** Those of the annotations [numbers] that a page of the document lists now. */
+    private fun listedAnnotations(numbers: Set<Long>): Set<Long> {
+        val out = HashSet<Long>()
+        if (numbers.isEmpty()) return out
+        for (page in currentOrder().distinct()) {
+            val annots = runCatching { effectivePageDict(page).getArray("Annots", effective) }.getOrNull()?.items ?: continue
+            for (item in annots) (item as? PdfReference)?.objectNumber?.let { if (it in numbers) out.add(it) }
+        }
+        return out
+    }
+
+    /**
+     * Takes `/XFA` off the form. It repeats the values of the form in XML of its own (ISO 32000-1, 12.7.8),
+     * which this editor does not write, so it goes once a value or a field changed. The form works without it.
+     */
+    private fun dropXfa() {
+        val form = currentCatalog()["AcroForm"]?.resolve(effective) as? PdfDictionary ?: return
+        if (form["XFA"] != null) changeForm { it.remove("XFA") }
+    }
+
+    /** True when [before], the items of an `/Annots`, has a form widget that [after] does not. */
+    private fun lostWidget(before: List<PdfObject>, after: List<PdfObject>): Boolean {
+        if (before.size == after.size) return false
+        val left = after.toHashSet()
+        return before.any { it !in left && (runCatching { it.resolve(effective) }.getOrNull() as? PdfDictionary)?.getName("Subtype", effective) == "Widget" }
+    }
+
+    private fun annotsOf(page: PdfDictionary): List<PdfObject> = runCatching { page.getArray("Annots", effective) }.getOrNull()?.items.orEmpty()
 
     /**
      * Rewrite [page]'s content stream by [transform]ing its parsed operations.
@@ -805,7 +877,7 @@ public class PdfEditor internal constructor(
      * An annotation of a layer (`/OC`) stays on that layer, so it shows when the layer does (#1095).
      *
      * A widget that goes takes its field with it, as a redaction does, and a form left with no
-     * field loses `/AcroForm`.
+     * field loses `/AcroForm`. The form loses `/XFA` too, which holds the values once more.
      */
     public fun flatten(page: PdfPage, mode: FlattenMode = FlattenMode.Print, widgetsOnly: Boolean = false): Unit =
         flatten(pageReference(page), mode, widgetsOnly)
@@ -876,6 +948,7 @@ public class PdfEditor internal constructor(
         updateObject(ref, newPage)
         // A flattened widget takes its field along, and a form with no field left goes (12.7.2).
         detachRedactedFields(flattened.filter { (effectiveObject(it.objectNumber) as? PdfDictionary)?.getName("Subtype") == "Widget" })
+        if (lostWidget(annots, kept)) dropXfa()
         dropEmptyForm()
     }
 
@@ -932,24 +1005,27 @@ public class PdfEditor internal constructor(
     /**
      * Runs [write], a save, with the fonts staged, and with the form fields off the form whose widgets are only
      * on pages that left the document. `/AcroForm` leads to a field without its page (ISO 32000-1, 12.7.2), so its
-     * value and its appearance stayed in the file. The objects are as they were afterwards, since the
-     * caller may put the page back in.
+     * value and its appearance stayed in the file. A full [rewrite] also drops the text of the structure
+     * elements of those pages. The objects are as they were afterwards, since the caller may put the page back in.
      */
-    private fun <T> withoutFieldsOfRemovedPages(write: () -> T): T {
+    private fun <T> withoutPartsOfRemovedPages(rewrite: Boolean, write: () -> T): T {
         stageEmbeddedFonts()
         val order = currentOrder().mapTo(LinkedHashSet()) { it.objectNumber }
         fun widgetsOf(page: Long) = runCatching { effectivePageDict(PdfReference(page, 0)).getArray("Annots", effective) }.getOrNull()
             ?.items.orEmpty().filterIsInstance<PdfReference>()
             .filter { (effectiveObject(it.objectNumber) as? PdfDictionary)?.getName("Subtype", effective) == "Widget" }
-        val left = originalPlaces.filterNotNull().map { it.objectNumber }.distinct().filter { it !in order }.flatMap(::widgetsOf).distinct()
-        if (left.isEmpty()) return write()
+        val removed = originalPlaces.filterNotNull().map { it.objectNumber }.filterTo(LinkedHashSet()) { it !in order }
+        if (removed.isEmpty()) return write()
+        val left = removed.flatMap(::widgetsOf).distinct()
         val shown = order.flatMapTo(HashSet()) { page -> widgetsOf(page).map { it.objectNumber } }
         val before = LinkedHashMap(staged)
         try {
             val gone = left.filter { it.objectNumber !in shown }
             // A broken field tree keeps no other field in the file, and no save from being written.
             runCatching { detachRedactedFields(gone) }.onFailure { for (widget in gone) runCatching { detachRedactedFields(listOf(widget)) } }
-            dropEmptyForm()
+            if (gone.isNotEmpty()) dropXfa()
+            if (left.isNotEmpty()) dropEmptyForm()
+            if (rewrite) stripStructureOfPages(removed)
             return write()
         } finally {
             staged.clear()
@@ -1096,6 +1172,7 @@ public class PdfEditor internal constructor(
      * the editor stores draws the other fields too, from their own values (#1093).
      */
     private fun valueWritten(field: PdfFormField, drawn: Boolean) {
+        dropXfa()
         fun mark(field: PdfFormField, drawn: Boolean) {
             val numbers = (buttonWidgets(field).map { it.first } + listOfNotNull(field.fieldReference)).map { it.objectNumber }
             drawnFields += numbers
@@ -1825,7 +1902,9 @@ public class PdfEditor internal constructor(
     public fun redactRegions(page: PdfPage, rectangles: List<KiteRectangle>): Unit = redactRegions(page, rectangles, RedactImages.Remove)
 
     /**
-     * Redact rectangular regions of [page] (rectangles in page user space).
+     * Redact rectangular regions of [page]. The rectangles are in the user space of the page, before
+     * `/Rotate`, `/CropBox` and `/UserUnit` (ISO 32000-1, 8.3.2.3). What a search or a selection gives is in
+     * display space: pass a search hit to [redactHits], or turn a rectangle with [PdfPage.displayToPage].
      *
      * This is **true** redaction: text whose box intersects a region has its
      * bytes REMOVED from the content stream (so it can't be extracted or
@@ -1872,8 +1951,10 @@ public class PdfEditor internal constructor(
      * sound, movie, and the actions and appearance characteristics that reach the
      * rest (`/A`, `/AA`, `/MK`) all go, and a detached field loses its value, its
      * appearance state and its names on top of that. A structure this editor does
-     * not rewrite (an `/XFA` payload, a tagged document's `/StructTreeRoot`) then
-     * cannot ship the content by keeping the object alive. A file attachment's file also
+     * not rewrite (a tagged document's `/StructTreeRoot`) then cannot ship the content by
+     * keeping the object alive. A form that loses a field loses `/XFA` too, which holds the values of the
+     * fields once more. A dynamic XFA form has no fields on its pages, so no region meets one and its
+     * `/XFA` stays: do not redact such a form here. A file attachment's file also
      * goes from the catalog's `/Names /EmbeddedFiles` tree when the tree names it, so the
      * document loses that attachment, as the engine removes too much rather than too
      * little (#632).
@@ -1947,7 +2028,7 @@ public class PdfEditor internal constructor(
         // Rebuild the page dict: new /Contents, pruned /XObject, filtered /Annots. The thumbnail
         // is a picture of the page before the redaction (ISO 32000-1, 12.3.4), and page-piece
         // data belongs to the application that wrote it, which can keep the whole page there
-        // (14.5): the editor cannot redact either, so a redacted page loses both (#1011).
+        // (14.5), as its metadata can: the editor cannot redact them, so a redacted page loses all three (#1011).
         var newPage = withoutKeys(pageDict, UNREDACTABLE_KEYS)
         // Resources may be inherited from an ancestor /Pages node rather than present
         // on the leaf dict. Bake the effective resources (plus any form clones) onto
@@ -1999,6 +2080,7 @@ public class PdfEditor internal constructor(
             pageResources?.getDict("XObject", effective)?.get(name) as? PdfReference
         }.toSet()
         val droppedAnnots = ArrayList<PdfReference>()
+        val annotsBefore = annotsOf(newPage)
         newPage = pruneIntersectingAnnots(newPage, shownRotation(ref, pageDict), regions, droppedAnnots)
         // Stage the page first: what follows reads effective objects, and a widget's
         // field is only reachable through the /Annots this call just rewrote.
@@ -2016,7 +2098,18 @@ public class PdfEditor internal constructor(
         // the scrub takes /FS: the document loses that attachment (ISO 32000-1, 7.7.4; #632).
         removeEmbeddedFilesOf(droppedAnnots)
         scrub(droppedAnnots, SCRUBBED_ANNOT_KEYS)
+        if (lostWidget(annotsBefore, annotsOf(newPage))) dropXfa()
         detachRedactedFields(droppedAnnots)
+    }
+
+    /**
+     * Redacts what a search found on [page]: the quads of [hits], which are in display space, are turned
+     * into page space (see [PdfPage.displayToPage]) and go to [redactRegions]. A hit that names another
+     * page is left out.
+     */
+    public fun redactHits(page: PdfPage, hits: List<KiteSearchHit>, images: RedactImages = RedactImages.Remove) {
+        val here = hits.filter { it.pageIndex < 0 || it.pageIndex == page.index }
+        redactRegions(page, here.flatMap { hit -> hit.quads.map(page::displayToPage) }, images)
     }
 
     /**
@@ -2110,7 +2203,7 @@ public class PdfEditor internal constructor(
      */
     public fun saveIncremental(): ByteArray {
         requireIncremental()
-        return withoutFieldsOfRemovedPages {
+        return withoutPartsOfRemovedPages(rewrite = false) {
             // Without a change it is the file itself.
             if (staged.isEmpty() && trailerOverrides.isEmpty()) base.bytes else inOneArray(incrementalSaveCapacity(base.fileSize), ::incrementalSave)
         }
@@ -2128,7 +2221,7 @@ public class PdfEditor internal constructor(
      */
     public fun saveIncremental(sink: KiteByteSink) {
         requireIncremental()
-        withoutFieldsOfRemovedPages { incrementalSave(sink) }
+        withoutPartsOfRemovedPages(rewrite = false) { incrementalSave(sink) }
     }
 
     private fun requireIncremental() {
@@ -2262,7 +2355,7 @@ public class PdfEditor internal constructor(
      * [saveRewritten] with every choice in [options], such as the smallest file (#1445), JPEG images packed again
      * without loss (#1455) and Brotli streams (#1443).
      */
-    public fun saveRewritten(options: PdfSaveOptions): ByteArray = withoutFieldsOfRemovedPages {
+    public fun saveRewritten(options: PdfSaveOptions): ByteArray = withoutPartsOfRemovedPages(rewrite = true) {
         inOneArray(base.fileSize) { rewrite(options, it) }
     }
 
@@ -2270,7 +2363,7 @@ public class PdfEditor internal constructor(
      * [saveRewritten] to [sink], one object after the other, so a large attachment needs no array of its size and the
      * file may pass 2 GiB (#1440). Do not write over the file that the document was opened from, because the save reads it.
      */
-    public fun saveRewritten(options: PdfSaveOptions, sink: KiteByteSink): Unit = withoutFieldsOfRemovedPages { rewrite(options, sink) }
+    public fun saveRewritten(options: PdfSaveOptions, sink: KiteByteSink): Unit = withoutPartsOfRemovedPages(rewrite = true) { rewrite(options, sink) }
 
     private fun rewrite(options: PdfSaveOptions, sink: KiteByteSink) {
         val (ordered, encryption) = rewritePlan(options.keepEncryption)
@@ -2315,7 +2408,7 @@ public class PdfEditor internal constructor(
      * one keeps the old first page section in front, and readers then take the file as an
      * ordinary one, as the standard says they must (F.2).
      */
-    public fun saveLinearized(keepEncryption: Boolean = true): ByteArray = withoutFieldsOfRemovedPages {
+    public fun saveLinearized(keepEncryption: Boolean = true): ByteArray = withoutPartsOfRemovedPages(rewrite = true) {
         val (ordered, encryption) = rewritePlan(keepEncryption)
         val catalog = ((trailerOverrides["Root"] ?: base.trailer["Root"]) as? PdfReference)?.objectNumber
             ?: throw IllegalStateException("Cannot write document with no /Root")
@@ -2348,6 +2441,8 @@ public class PdfEditor internal constructor(
             val kept = order.mapTo(HashSet()) { it.objectNumber }
             base.pages.mapNotNull { it.reference?.objectNumber }.filterNot { it in kept }.toHashSet()
         } ?: emptySet()
+        // The same for an annotation that was removed, which a structure element or an action may name.
+        val removedAnnots = removedAnnotations - listedAnnotations(removedAnnotations)
 
         // Reachability BFS over effective (staged-or-original) objects.
         val reachable = LinkedHashSet<Long>()
@@ -2358,7 +2453,7 @@ public class PdfEditor internal constructor(
         while (queue.isNotEmpty()) {
             val obj = effectiveObject(queue.removeFirst()) ?: continue
             collectReferences(obj) { refNum ->
-                if (refNum !in removedPages && effectiveObject(refNum) != null && reachable.add(refNum)) queue.addLast(refNum)
+                if (refNum !in removedPages && refNum !in removedAnnots && effectiveObject(refNum) != null && reachable.add(refNum)) queue.addLast(refNum)
             }
         }
 

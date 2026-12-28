@@ -202,7 +202,7 @@ internal class IccLut(
          * of `mAB ` and `mBA `. [pcsIsLab] says whether the connection space is Lab.
          */
         fun read(b: ByteArray, off: Int, len: Int, atoB: Boolean, pcsIsLab: Boolean): IccLut? {
-            if (off < 0 || len < 32 || off + len > b.size) return null
+            if (off < 0 || len < 32 || off.toLong() + len > b.size) return null
             return when (sig(b, off)) {
                 "mft2" -> readLut16(b, off, len, pcsIsLab)
                 "mft1" -> readLut8(b, off, len, pcsIsLab)
@@ -292,19 +292,22 @@ internal class IccLut(
             return IccLut(i, o, stages, if (pcsIsLab) PcsEncoding.LAB_V4 else PcsEncoding.XYZ)
         }
 
+        /** Where the part at [rel] of the tag at [tagOff] starts, or null when [need] bytes of it are not in the tag. */
+        private fun partAt(tagOff: Int, len: Int, rel: Long, need: Int): Int? = if (rel + need > len) null else tagOff + rel.toInt()
+
         /** [count] curves, each `curv` or `para`, one after the other on 4-byte boundaries. */
         private fun curves(b: ByteArray, tagOff: Int, len: Int, rel: Long, count: Int): List<IccCurve>? {
-            var at = tagOff + rel.toInt()
+            var at = partAt(tagOff, len, rel, 12) ?: return null
             val end = tagOff + len
             val out = ArrayList<IccCurve>(count)
             repeat(count) {
                 if (at + 12 > end) return null
                 val size = when (sig(b, at)) {
-                    "curv" -> 12 + 2 * u32(b, at + 8).toInt().coerceAtLeast(0)
+                    "curv" -> 12 + 2 * u32(b, at + 8).coerceAtMost(len.toLong()).toInt()
                     "para" -> 12 + 4 * when (u16(b, at + 8)) { 0 -> 1; 1 -> 3; 2 -> 4; 3 -> 5; 4 -> 7; else -> return null }
                     else -> return null
                 }
-                if (at + size > end) return null
+                if (size > end - at) return null
                 out += IccProfile.curveAt(b, at, size) ?: return null
                 at += (size + 3) and 3.inv()
             }
@@ -313,15 +316,14 @@ internal class IccLut(
 
         /** Nine s15Fixed16 coefficients, row-major, then three offsets. */
         private fun matrix(b: ByteArray, tagOff: Int, len: Int, rel: Long): DoubleArray? {
-            val at = tagOff + rel.toInt()
-            if (at + 48 > tagOff + len) return null
+            val at = partAt(tagOff, len, rel, 48) ?: return null
             return DoubleArray(12) { s15f16(b, at + 4 * it) }
         }
 
         /** 16 bytes of points per input, a precision byte of 1 or 2, three padding bytes, then the values. */
         private fun clut(b: ByteArray, tagOff: Int, len: Int, rel: Long, inputs: Int, outputs: Int): Clut? {
-            val at = tagOff + rel.toInt()
-            if (at + 20 > tagOff + len || inputs > 16) return null
+            val at = partAt(tagOff, len, rel, 20) ?: return null
+            if (inputs > 16) return null
             val points = IntArray(inputs) { u8(b, at + it) }
             if (points.any { it < 2 }) return null
             var count = 1L
