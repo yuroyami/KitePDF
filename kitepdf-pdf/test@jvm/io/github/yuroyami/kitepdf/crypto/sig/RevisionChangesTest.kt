@@ -4,6 +4,7 @@ import io.github.yuroyami.kitepdf.PdfDocument
 import io.github.yuroyami.kitepdf.PdfRevisionChange.Kind
 import io.github.yuroyami.kitepdf.PdfSignatureValidation
 import io.github.yuroyami.kitepdf.PdfSignatureValidation.Status
+import io.github.yuroyami.kitepdf.RevisionChanges
 import io.github.yuroyami.kitepdf.crypto.sig.SigFixtures.PdfOptions
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -101,6 +102,19 @@ class RevisionChangesTest {
             assertEquals("the value of field Name", change.subject)
             assertEquals(permitted, change.isPermitted, "level $level")
             assertEquals(permitted, result.areChangesPermitted, "level $level")
+        }
+    }
+
+    /** The editor takes the XML copy of the values off a form that it fills in; another copy in its place is a change. */
+    @Test
+    fun aFilledFormMayLoseTheCopyOfItsValues() {
+        val o = PdfOptions(certification = 2, textField = "before")
+        val fields = Regex("""/Fields \[([^]]*)]""").find(signed(o).decodeToString())!!.groupValues[1]
+        val first = SigFixtures.update(signed(o), mapOf(1 to catalog(o, fields).replace("/SigFlags 3", "/SigFlags 3 /XFA (one)")))
+        fun changes(to: ByteArray) = RevisionChanges.between(PdfDocument.open(first), PdfDocument.open(to), 2, null)
+        for ((xfa, permitted) in listOf("" to true, "/XFA (two)" to false)) {
+            val later = SigFixtures.update(first, mapOf(1 to catalog(o, fields).replace("/SigFlags 3", "/SigFlags 3 $xfa")))
+            assertEquals(permitted, changes(later).all { it.isPermitted }, xfa)
         }
     }
 

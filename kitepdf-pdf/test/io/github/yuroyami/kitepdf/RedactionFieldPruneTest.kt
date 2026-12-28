@@ -380,9 +380,8 @@ class RedactionFieldPruneTest {
 
     @Test fun a_detached_field_kept_alive_by_something_else_ships_empty() {
         // A tagged document names the annotation from its structure tree through an
-        // OBJR (14.7.4.3), which this editor does not rewrite, so the rewrite's GC
-        // keeps the object. Detaching alone would ship the value; the scrub is what
-        // makes the surviving object an empty field.
+        // OBJR (14.7.4.3). The rewrite writes it only where a page lists it too, and the
+        // scrub makes the object an empty field for whatever else names it.
         val pdf = RawPdf.page(
             content = body,
             annots = "/Annots [6 0 R]",
@@ -400,12 +399,11 @@ class RedactionFieldPruneTest {
             ),
         )
         val doc = KitePDF.open(pdf)
-        val out = doc.edit().apply { redactRegion(doc.pages[0], upperRegion) }.saveRewritten()
+        val editor = doc.edit().apply { redactRegion(doc.pages[0], upperRegion) }
+        val out = editor.saveRewritten()
 
-        // The object is still in the file: this test says nothing about the GC, it
-        // says the survivor carries no value.
-        val survivor = structTreeTarget(out)
-        assertNotNull(survivor, "fixture is wrong, the structure tree no longer keeps the widget alive")
+        assertEquals(null, structTreeTarget(out), "the structure tree still leads to the widget")
+        val survivor = editor.effectiveObject(6) as PdfDictionary
         assertEquals("Widget", survivor.getName("Subtype"), "the surviving object is not the widget")
         assertEquals(null, survivor["V"], "the detached field kept its value")
         assertEquals(null, survivor["DV"], "the detached field kept its default value")
@@ -438,10 +436,11 @@ class RedactionFieldPruneTest {
             ),
         )
         val doc = KitePDF.open(pdf)
-        val out = doc.edit().apply { redactRegion(doc.pages[0], upperRegion) }.saveRewritten()
+        val editor = doc.edit().apply { redactRegion(doc.pages[0], upperRegion) }
+        val out = editor.saveRewritten()
 
-        val survivor = structTreeTarget(out)
-        assertNotNull(survivor, "fixture is wrong, the structure tree no longer keeps the widget alive")
+        assertEquals(null, structTreeTarget(out), "the structure tree still leads to the widget")
+        val survivor = editor.effectiveObject(6) as PdfDictionary
         assertEquals(null, survivor["AS"], "the survivor still says which box was ticked")
         assertEquals(null, survivor["V"], "the detached check box kept its value")
         assertEquals(null, survivor["TU"], "the detached field kept its user-facing name")
@@ -474,10 +473,11 @@ class RedactionFieldPruneTest {
         assertTrue(holds(pdf, note), "fixture is wrong, the scan proves nothing")
 
         val doc = KitePDF.open(pdf)
-        val out = doc.edit().apply { redactRegion(doc.pages[0], upperRegion) }.saveRewritten()
+        val editor = doc.edit().apply { redactRegion(doc.pages[0], upperRegion) }
+        val out = editor.saveRewritten()
 
-        val survivor = structTreeTarget(out)
-        assertNotNull(survivor, "fixture is wrong, the structure tree no longer keeps the annotation alive")
+        assertEquals(null, structTreeTarget(out), "the structure tree still leads to the annotation")
+        val survivor = editor.effectiveObject(6) as PdfDictionary
         assertEquals("FreeText", survivor.getName("Subtype"), "the surviving object is not the annotation")
         assertEquals(null, survivor["Contents"], "the dropped annotation kept its text")
         assertEquals(null, survivor["RC"], "the dropped annotation kept its rich text")
@@ -541,14 +541,11 @@ class RedactionFieldPruneTest {
         assertEquals(3, structTreeTargets(pdf).size, "fixture is wrong, it must keep three annotations alive")
 
         val doc = KitePDF.open(pdf)
-        val out = doc.edit().apply { redactRegion(doc.pages[0], upperRegion) }.saveRewritten()
+        val editor = doc.edit().apply { redactRegion(doc.pages[0], upperRegion) }
+        val out = editor.saveRewritten()
 
-        val survivors = structTreeTargets(out).associateBy { it.getName("Subtype") }
-        assertEquals(
-            setOf<String?>("FileAttachment", "Sound", "Movie"),
-            survivors.keys,
-            "fixture is wrong, the structure tree no longer keeps all three alive",
-        )
+        assertEquals(emptyList(), structTreeTargets(out), "the structure tree still leads to an annotation")
+        val survivors = listOf(6L, 7L, 8L).map { editor.effectiveObject(it) as PdfDictionary }.associateBy { it.getName("Subtype") }
         assertEquals(null, survivors.getValue("FileAttachment")["FS"], "the attachment kept its file")
         assertEquals(null, survivors.getValue("Sound")["Sound"], "the sound annotation kept its sound")
         assertEquals(null, survivors.getValue("Movie")["Movie"], "the movie annotation kept its movie")
@@ -674,10 +671,11 @@ class RedactionFieldPruneTest {
         assertTrue(holds(pdf, "SECRET-MEDIA-BYTES"), "fixture is wrong, the scan proves nothing")
 
         val doc = KitePDF.open(pdf)
-        val out = doc.edit().apply { redactRegion(doc.pages[0], upperRegion) }.saveRewritten()
+        val editor = doc.edit().apply { redactRegion(doc.pages[0], upperRegion) }
+        val out = editor.saveRewritten()
 
-        val survivor = structTreeTarget(out)
-        assertNotNull(survivor, "fixture is wrong, the structure tree no longer keeps the annotation alive")
+        assertEquals(null, structTreeTarget(out), "the structure tree still leads to the annotation")
+        val survivor = editor.effectiveObject(6) as PdfDictionary
         assertEquals(null, survivor["A"], "the dropped annotation kept its action")
         assertEquals(null, survivor["AA"], "the dropped annotation kept its additional actions")
         assertEquals(null, survivor["MK"], "the dropped annotation kept its caption")

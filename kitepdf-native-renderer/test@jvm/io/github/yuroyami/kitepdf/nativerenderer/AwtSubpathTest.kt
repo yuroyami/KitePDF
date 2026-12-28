@@ -52,6 +52,20 @@ class AwtSubpathTest {
     }
 
     @Test
+    fun a_path_that_starts_without_a_point_leaves_the_page() {
+        for (path in listOf("90 10 l 50 90 l 10 10 l f", "h f", "h S", "h W n", "s", "b", "h W* f", "1 2 3 4 v b*")) {
+            val content = "0 0 1 rg 60 60 30 30 re f 1 0 0 rg $path"
+            val pdf = "%PDF-1.4\n1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n" +
+                "2 0 obj\n<< /Type /Pages /Kids [3 0 R] /Count 1 /MediaBox [0 0 100 100] >>\nendobj\n" +
+                "3 0 obj\n<< /Type /Page /Parent 2 0 R /Contents 4 0 R >>\nendobj\n" +
+                "4 0 obj\n<< /Length ${content.length} >>\nstream\n$content\nendstream\nendobj\ntrailer\n<< /Root 1 0 R >>\n%%EOF"
+            val image = AwtPdfRasterizer.renderToImage(PdfDocument.open(pdf.encodeToByteArray()).pages.single(), 1.0)
+            val colours = image.getRGB(0, 0, 100, 100, null, 0, 100).toList().groupingBy { it and 0xFFFFFF }.eachCount()
+            assertEquals(mapOf(0xFFFFFF to 9100, 0x0000FF to 900), colours, path)
+        }
+    }
+
+    @Test
     fun a_clip_after_a_close_starts_at_the_closed_subpath() {
         val square = KitePath.Builder().apply {
             moveTo(60.0, 60.0); close(); lineTo(80.0, 60.0); lineTo(80.0, 80.0); lineTo(60.0, 80.0); close()

@@ -113,6 +113,29 @@ class AnimatedImageSceneTest {
         plays(comic(), queued, slow)
     }
 
+    /** A frame that comes before the fade of the last one ends must not keep that one, or memory grows for as long as the page shows. */
+    @Test
+    fun a_fast_animation_keeps_only_the_last_bitmaps() = forBothEffectOrders { queued ->
+        val document = comic()
+        val drawn = java.util.concurrent.CopyOnWriteArrayList<java.lang.ref.WeakReference<Any>>()
+        lateinit var state: KiteDocViewState
+        val (scene, driver) = drivenScene(200, 200, queued) {
+            state = rememberKiteDocViewState(document)
+            KiteDocView(
+                state, Modifier.fillMaxSize(), layout = KiteDocLayout.Paged(), renderSpec = KiteRenderSpec.Rasterized(cacheBudgetBytes = 0),
+                onPageRendered = { _, image -> drawn += java.lang.ref.WeakReference<Any>(image) },
+            )
+        }
+        scene.use {
+            state.animateImages = true
+            driver.pumpUntil { drawn.size >= 24 }
+            var held = drawn.size
+            // The collector may need more than one round for what was drawn last.
+            driver.pumpUntil { System.gc(); held = drawn.count { it.get() != null }; held <= 6 }
+            assertTrue(held <= 6, "$held of ${drawn.size} bitmaps are still held")
+        }
+    }
+
     /** The animation waited for a bitmap of the page, which no slot made any more. */
     @Test
     fun a_page_goes_on_when_the_viewer_changes_how_it_draws() = forBothEffectOrders { queued ->

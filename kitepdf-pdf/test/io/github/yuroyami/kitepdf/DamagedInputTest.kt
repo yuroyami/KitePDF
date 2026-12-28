@@ -1,5 +1,6 @@
 package io.github.yuroyami.kitepdf
 
+import io.github.yuroyami.kitepdf.core.render.RecordingCanvas
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
@@ -39,6 +40,20 @@ class DamagedInputTest {
             val doc = PdfDocument.open(damaged(size, "(\n") + "\n$rest".encodeToByteArray())
             assertEquals(2, doc.pageCount, "$size")
             assertEquals("q  Q", doc.pages[0].contentBytes.decodeToString(), "$size")
+        }
+    }
+
+    /** The words of the format can stand in the strings of the objects after the damage. */
+    @Test
+    fun a_string_with_a_keyword_in_it_does_not_cut_its_object_off() {
+        val rest = "9000 0 obj\n<</Type/Catalog/Pages 9001 0 R/A(a stream of <<obj>> stream )>>\nendobj\n" +
+            "9001 0 obj\n<</Type/Pages/Kids[9002 0 R 3 0 R]/Count 2/B(an obj here)>>\nendobj\n" +
+            "9002 0 obj\n<</Type/Page/Parent 9001 0 R/MediaBox[0 0 9 9]/T(>>stream\n)/Contents 9003 0 R>>\nendobj\n" +
+            "9003 0 obj\n<</X(no stream )/Length 9>>\nstream\nq 1 0 obj Q\nendstream\nendobj\ntrailer\n<</Root 9000 0 R>>\n"
+        for (size in listOf(210, 100_000)) {
+            val doc = PdfDocument.open(damaged(size, "(\n") + "\n$rest".encodeToByteArray())
+            assertEquals(2, doc.pageCount, "$size")
+            assertEquals("q 1 0 obj Q", doc.pages[0].contentBytes.decodeToString(), "$size")
         }
     }
 
@@ -84,6 +99,30 @@ class DamagedInputTest {
             while (sb.length < 400_000) sb.append("\n").append(i++).append(" 0 obj").append(body)
             val took = millis { assertEquals(emptyList<String>() to "x", imported(sb.toString())) }
             assertTrue(took < 5_000, "$body took $took ms")
+        }
+    }
+
+    /** Fields that repeat one long name or share one long value cost what the file holds, and not that for each field. */
+    @Test
+    fun a_long_name_or_value_over_many_fields_is_not_copied_for_each() {
+        val kids = (0 until 20_000).joinToString("") { "<</T(k$it)/V 4 0 R>>" }
+        for ((name, value) in listOf("n".repeat(60_000) to "v", "n" to "v".repeat(300_000))) {
+            val file = fdf("2 0 R", "2 0 obj << /T ($name) /Kids [$kids] >> endobj 4 0 obj ($value) endobj\n")
+            val values = FormData.parse(file.encodeToByteArray())
+            assertTrue(values.isNotEmpty())
+            assertTrue(values.sumOf { it.first.length.toLong() } <= 1L shl 24)
+            assertEquals(1, values.map { it.second.single() }.fold(ArrayList<String>()) { seen, v -> if (seen.none { it === v }) seen.add(v); seen }.size)
+        }
+    }
+
+    /* ─── Paths ─── */
+
+    @Test
+    fun a_segment_without_a_point_before_it_draws_nothing() {
+        for (path in listOf("90 10 l", "1 2 3 4 5 6 c", "1 2 3 4 v", "1 2 3 4 y", "h", "h h 5 5 l")) for (paint in listOf("f", "S", "s", "b", "B*", "W n")) {
+            val calls = TestPdf.calls(TestPdf.onePage("0 0 1 rg 60 60 30 30 re f 1 0 0 rg $path $paint"))
+            val drawn = calls.filter { it is RecordingCanvas.Call.Fill || it is RecordingCanvas.Call.Stroke }
+            assertEquals(1, drawn.size, "$path $paint")
         }
     }
 }

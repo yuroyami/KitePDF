@@ -1646,11 +1646,13 @@ public class PageRenderer(
 
             // ─── Path construction ───────────────────────────────────────
             "m" -> path.moveTo(num(a, 0), num(a, 1))
-            "l" -> path.lineTo(num(a, 0), num(a, 1))
-            "c" -> path.curveTo(num(a, 0), num(a, 1), num(a, 2), num(a, 3), num(a, 4), num(a, 5))
-            "v" -> path.curveToV(num(a, 0), num(a, 1), num(a, 2), num(a, 3))
-            "y" -> path.curveToY(num(a, 0), num(a, 1), num(a, 2), num(a, 3))
-            "h" -> path.close()
+            // Without a current point these four are errors (8.5.2.1), which draw nothing, as in MuPDF. A path
+            // with a segment has one, after `h` and `re` too.
+            "l" -> if (!path.isEmpty()) path.lineTo(num(a, 0), num(a, 1))
+            "c" -> if (!path.isEmpty()) path.curveTo(num(a, 0), num(a, 1), num(a, 2), num(a, 3), num(a, 4), num(a, 5))
+            "v" -> if (!path.isEmpty()) path.curveToV(num(a, 0), num(a, 1), num(a, 2), num(a, 3))
+            "y" -> if (!path.isEmpty()) path.curveToY(num(a, 0), num(a, 1), num(a, 2), num(a, 3))
+            "h" -> if (!path.isEmpty()) path.close()
             "re" -> path.rectangle(num(a, 0), num(a, 1), num(a, 2), num(a, 3))
 
             // `n` paints nothing but still ends the path object, as [paintPath] does.
@@ -1763,7 +1765,7 @@ public class PageRenderer(
      * path), then clears the path.
      */
     private fun paintPath(operator: String, path: KitePath.Builder, state: GraphicsStack) {
-        if (operator == "s" || operator == "b" || operator == "b*") path.close()
+        if ((operator == "s" || operator == "b" || operator == "b*") && !path.isEmpty()) path.close()
         if (!ocHidden()) element(state) { paintShape(operator, path, state) }
         applyPendingClip(path, state)
         path.reset()

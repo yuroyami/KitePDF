@@ -207,17 +207,24 @@ internal object RevisionChanges {
             Role.WIDGET_LOOK -> PdfRevisionChange.Kind.FieldValue to "the appearance of field ${place.field}"
             Role.ANNOTATION, Role.ANNOTATION_LOOK -> PdfRevisionChange.Kind.Annotation to place.subject
             Role.ANNOTS, Role.FIELDS -> null
-            Role.FORM -> if (changed.all { it in FORM_KEYS }) null else PdfRevisionChange.Kind.Other to place.subject
+            Role.FORM -> if (isFormUpkeep(after, changed)) null else PdfRevisionChange.Kind.Other to place.subject
             Role.PAGE -> if (changed.all { it == "Annots" }) null else PdfRevisionChange.Kind.Other to place.subject
             Role.CATALOG -> {
                 val allowed = changed.all { key ->
-                    key in CATALOG_KEYS || (key == "AcroForm" && changedKeys((before as? PdfDictionary)?.get("AcroForm"), (after as? PdfDictionary)?.get("AcroForm")).all { it in FORM_KEYS })
+                    key in CATALOG_KEYS || (key == "AcroForm" && (after as? PdfDictionary)?.get("AcroForm").let { form -> isFormUpkeep(form, changedKeys((before as? PdfDictionary)?.get("AcroForm"), form)) })
                 }
                 if (allowed) null else PdfRevisionChange.Kind.Other to place.subject
             }
             Role.PAGE_TREE, Role.PAGE_CONTENT, Role.INFO, Role.METADATA -> PdfRevisionChange.Kind.Other to place.subject
         }
     }
+
+    /**
+     * True when [changed], keys of the form [form], is what filling it in changes. `/XFA` may go, since it repeats
+     * the values that the fields hold (ISO 32000-1, 12.7.8) and is wrong once one changes, but it may not change.
+     */
+    private fun isFormUpkeep(form: PdfObject?, changed: Set<String>): Boolean =
+        changed.all { it in FORM_KEYS || (it == "XFA" && (form as? PdfDictionary)?.get("XFA") == null) }
 
     /** The keys whose values differ between two dictionaries or two streams' dictionaries, and `stream` for other stream data. */
     private fun changedKeys(before: PdfObject?, after: PdfObject?): Set<String> {

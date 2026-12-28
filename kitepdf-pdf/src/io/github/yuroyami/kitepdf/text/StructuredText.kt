@@ -45,8 +45,11 @@ public data class PdfStructuredText(
         }
     }
 
-    /** About how many bytes this text takes, with the copy in display space that a page keeps next to it. */
-    internal val weight: Long by lazy { blocks.sumOf { b -> b.lines.sumOf { l -> 256L + 32L * l.text.length + 160L * l.spans.size } } }
+    /**
+     * About how many bytes this text takes, with the copy in display space that a page keeps next to it. Each
+     * character has a point of two boxed numbers in both, and each span its boxes, its origin and its strings.
+     */
+    internal val weight: Long by lazy { blocks.sumOf { b -> b.lines.sumOf { l -> 256L + 112L * l.text.length + 480L * l.spans.size } } }
 
     /** Every text run in reading order. */
     val spans: List<PdfTextSpan> get() = blocks.flatMap { it.lines.flatMap { l -> l.spans } }

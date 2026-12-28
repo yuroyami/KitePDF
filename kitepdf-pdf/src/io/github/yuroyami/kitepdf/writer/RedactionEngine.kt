@@ -79,6 +79,13 @@ internal class RedactionEngine(
     private val type3Fonts: Map<String, Type3Data> = emptyMap(),
 ) {
 
+    /**
+     * Whether the regions are the boxes of lines of text, as a search hit has them. Such a box takes in the
+     * reach of the font above and below its line, and so a part of the lines next to it, so a run goes only
+     * when a region meets the middle third of its height, which holds its letters.
+     */
+    var ofLines = false
+
     /** An image XObject 'Do' invocation was dropped (intersected a region). */
     val droppedImageNames = LinkedHashSet<String>()
 
@@ -741,10 +748,12 @@ internal class RedactionEngine(
         var i = 0
         font.forEachGlyphAdvance(bytes) { width, isWordSpace ->
             val v = metrics.getOrNull(i++) ?: return@forEachGlyphAdvance
+            // A column has its neighbours to the left and the right.
+            val inset = if (ofLines) width * size * hScale / 3 else 0.0
             val x = -v.originX * kotlin.math.abs(size)
             val y = penY - v.originY * size
             if (!hit && rectangles.isNotEmpty()) {
-                hit = boxIntersects(m, x0 = x, y0 = y - 0.35 * t.fontSize, x1 = x + width * size * hScale, y1 = y + t.fontSize)
+                hit = boxIntersects(m, x0 = x + inset, y0 = y - 0.35 * t.fontSize, x1 = x + width * size * hScale - inset, y1 = y + t.fontSize)
             }
             penY += v.displacement * size + t.charSpacing + (if (isWordSpace) t.wordSpacing else 0.0)
         }
@@ -825,6 +834,10 @@ internal class RedactionEngine(
         val pad = strokePadInTextSpace()
         // The rise is in text space too, under the text matrix (9.3.7).
         val m = gs.ctm.concat(gs.text.textMatrix).concat(KiteMatrix.translation(0.0, gs.text.rise))
+        if (ofLines) {
+            val third = (ascent + descent) / 3
+            return boxIntersects(m, x0 = minOf(0.0, advance), y0 = -descent + third, x1 = maxOf(0.0, advance), y1 = ascent - third)
+        }
         return boxIntersects(m, x0 = minOf(0.0, advance) - pad, y0 = -descent - pad, x1 = maxOf(0.0, advance) + pad, y1 = ascent + pad)
     }
 

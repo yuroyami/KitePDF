@@ -155,6 +155,56 @@ class RemovedContentTest {
         }
     }
 
+    @Test
+    fun a_mask_keeps_no_mask_of_its_own() {
+        fun image(entries: String, bytes: String) =
+            TestPdf.stream(bytes, "/Type /XObject /Subtype /Image /Width 4 /Height 4 /ColorSpace /DeviceGray /BitsPerComponent 8 $entries")
+        val file = TestPdf.onePage(
+            "q 200 0 0 200 0 0 cm /Im Do Q", resources = "/XObject << /Im 5 0 R >>", pageEntries = "/AF [8 0 R]",
+            extra = listOf(
+                image("/SMask 6 0 R", "ABCDEFGHIJKLMNOP"), image("/SMask 7 0 R", "abcdefghijklmnop"), image("", "NESTEDMASKNESTED"),
+                "<< /Type /Filespec /F (SOURCE) >>",
+            ),
+        )
+        val text = textOf(edited(file) { doc -> redactRegion(doc.pages[0], KiteRectangle(0.0, 100.0, 200.0, 200.0), RedactImages.Pixels) })
+        for (gone in listOf("NESTED", "SOURCE")) assertFalse(gone in text, gone)
+        assertTrue("ijklmnop" in text)
+    }
+
+    /** The three full rewrites of [editor]. */
+    private fun rewritesOf(editor: PdfEditor): List<ByteArray> = listOf(editor.saveRewritten(), editor.saveRewritten(true), editor.saveLinearized())
+
+    /** An element can name an image or a form as its content, apart from the page that draws it (ISO 32000-1, 14.7.4.3). */
+    @Test
+    fun the_structure_does_not_bring_back_a_redacted_image() {
+        for (typed in listOf("/Type /OBJR", "")) for (images in RedactImages.entries) {
+            val file = TestPdf.build(
+                listOf(
+                    "<< /Type /Catalog /Pages 2 0 R /StructTreeRoot 6 0 R >>",
+                    "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+                    "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200] /Contents 4 0 R /Resources << /XObject << /Im 5 0 R /Fm 9 0 R /Other 12 0 R >> >> >>",
+                    TestPdf.stream("q 100 0 0 100 0 0 cm /Im Do Q /Fm Do q 10 0 0 10 150 150 cm /Other Do Q"),
+                    TestPdf.stream("ABCDEFGHIJKLMNOP", "/Type /XObject /Subtype /Image /Width 4 /Height 4 /ColorSpace /DeviceGray /BitsPerComponent 8 /StructParent 0"),
+                    "<< /Type /StructTreeRoot /K 7 0 R /ParentTree << /Nums [0 8 0 R 1 [10 0 R] 2 13 0 R] >> >>",
+                    "<< /Type /StructElem /S /Document /P 6 0 R /K [8 0 R 10 0 R 13 0 R << /S /Span /K 1 /Pg 3 0 R /Alt (INPLACE) >>] >>",
+                    "<< /Type /StructElem /S /Figure /P 7 0 R /Pg 3 0 R /K << $typed /Obj 5 0 R >> /Alt (PORTRAIT) >>",
+                    TestPdf.stream("/P << /MCID 0 >> BDC 0 0 50 50 re f EMC 160 10 20 20 re f", "/Type /XObject /Subtype /Form /BBox [0 0 200 200] /StructParents 1"),
+                    "<< /Type /StructElem /S /P /P 7 0 R /Pg 3 0 R /K [<< /Type /MCR /Stm 9 0 R /MCID 0 >>] /ActualText (FORMWORDS) >>",
+                    "null",
+                    TestPdf.stream("QRSTUVWXYZQRSTUV", "/Type /XObject /Subtype /Image /Width 4 /Height 4 /ColorSpace /DeviceGray /BitsPerComponent 8 /StructParent 2"),
+                    "<< /Type /StructElem /S /Figure /P 7 0 R /Pg 3 0 R /K << $typed /Obj 12 0 R >> /Alt (LANDSCAPE) >>",
+                ),
+            )
+            val editor = PdfDocument.open(file).let { doc -> doc.edit().apply { redactRegion(doc.pages[0], KiteRectangle(0.0, 0.0, 100.0, 60.0), images) } }
+            for (out in rewritesOf(editor)) {
+                val text = textOf(out)
+                for (gone in listOf("ABCDEFGH", "IJKLMNOP", "PORTRAIT", "FORMWORDS", "0 0 50 50")) assertFalse(gone in text, "$gone, $images $typed")
+                for (kept in listOf("QRSTUVWXYZQRSTUV", "LANDSCAPE", "INPLACE")) assertTrue(kept in text, "$kept, $images $typed")
+                assertEquals(images == RedactImages.Pixels, "ABCD" in text, "the part of the image outside the box, $images")
+            }
+        }
+    }
+
     /* ─── Search hits ─── */
 
     private val pages = listOf(
@@ -178,6 +228,24 @@ class RemovedContentTest {
             assertFalse("SECRETNAME" in textOf(out), entries)
             val text = PdfDocument.open(out).pages[0].extractText()
             assertTrue("Name:" in text && "Footer" in text, "$entries: $text")
+        }
+    }
+
+    /** The box of a line takes in the reach of its font, and so a part of the lines above and below it. */
+    @Test
+    fun the_lines_next_to_a_hit_stay() {
+        for (rotate in listOf("", "/Rotate 90")) for (leading in listOf(12, 14)) for (inForm in listOf(false, true)) {
+            val lines = "BT /F1 12 Tf $leading TL 72 700 Td (before gpqy) Tj T* (SECRETNAME) Tj T* (behind bdlT) Tj ET"
+            val font = "/Font << /F1 << /Type /Font /Subtype /Type1 /BaseFont /Helvetica >> >>"
+            val file = TestPdf.onePage(
+                if (inForm) "/Fm Do" else lines, resources = if (inForm) "/XObject << /Fm 5 0 R >>" else font,
+                pageEntries = rotate, mediaBox = "0 0 612 792",
+                extra = listOf(TestPdf.stream(lines, "/Type /XObject /Subtype /Form /BBox [0 0 612 792] /Resources << $font >>")),
+            )
+            val out = edited(file) { doc -> redactHits(doc.pages[0], doc.pages[0].textContent().search("SECRETNAME")) }
+            val text = textOf(out)
+            assertFalse("SECRETNAME" in text)
+            for (kept in listOf("before gpqy", "behind bdlT")) assertTrue(kept in text, "$kept, leading $leading, form $inForm $rotate")
         }
     }
 
@@ -236,5 +304,79 @@ class RemovedContentTest {
         // The page comes back, and its text with it.
         editor.setPageOrder(order)
         assertTrue("ALTTWO" in textOf(editor.saveRewritten()))
+    }
+
+    /** A link, a comment, a field and a picture that only a removed page shows go with it, tagged or not. */
+    @Test
+    fun a_removed_page_takes_what_it_shows_along() {
+        for (tagged in listOf(true, false)) {
+            fun page(content: Int, annots: String, image: String = "") =
+                "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200] /Contents $content 0 R /Annots [$annots] /Resources << /XObject << $image >> >> >>"
+            val file = TestPdf.build(
+                listOf(
+                    "<< /Type /Catalog /Pages 2 0 R /AcroForm << /Fields [8 0 R 9 0 R] >> ${if (tagged) "/StructTreeRoot 13 0 R" else ""} >>",
+                    "<< /Type /Pages /Kids [3 0 R 4 0 R] /Count 2 >>",
+                    page(5, "9 0 R"), page(6, "7 0 R 8 0 R 10 0 R", "/Im 11 0 R /Fm 12 0 R"),
+                    TestPdf.stream("q Q"), TestPdf.stream("/Im Do /Fm Do"),
+                    "<< /Type /Annot /Subtype /Link /Rect [0 0 9 9] /A << /S /URI /URI (LINKTWO) >> /StructParent 0 >>",
+                    "<< /Type /Annot /Subtype /Widget /FT /Ch /T (two) /V (VTWO) /Opt [(VTWO) (OPTTWO)] /MK << /CA (CAPTWO) >> /AA << /K << /S /JavaScript /JS (JSTWO) >> >> /Rect [0 0 90 20] >>",
+                    "<< /Type /Annot /Subtype /Widget /FT /Ch /T (one) /V (VONE) /Opt [(VONE) (OPTONE)] /Rect [0 0 90 20] >>",
+                    "<< /Type /Annot /Subtype /Text /Rect [0 0 9 9] /Contents (NOTETWO) >>",
+                    TestPdf.stream("IMAGEBYTES", "/Type /XObject /Subtype /Image /Width 1 /Height 1 /ColorSpace /DeviceGray /BitsPerComponent 8"),
+                    TestPdf.stream("0 0 77 77 re f", "/Type /XObject /Subtype /Form /BBox [0 0 99 99] /StructParents 1"),
+                    "<< /Type /StructTreeRoot /K [14 0 R 15 0 R] /ParentTree << /Kids [<< /Nums [0 14 0 R 1 [16 0 R]] >>] >> /IDTree << /Names [(x) 17 0 R] >> >>",
+                    "<< /Type /StructElem /S /Link /P 13 0 R /Pg 4 0 R /K [0 ${listOf(7, 8, 10, 11).joinToString(" ") { "<< /Type /OBJR /Obj $it 0 R >>" }} << /Type /MCR /Stm 12 0 R /MCID 0 >>] >>",
+                    "<< /Type /StructElem /S /Form /P 13 0 R /Pg 3 0 R /K << /Type /OBJR /Obj 9 0 R >> /Alt (ALTONE) >>",
+                    "<< /Type /StructElem /S /P /P 13 0 R /Pg 4 0 R /K 0 /ActualText (PARENTTREEONLY) >>",
+                    "<< /Type /StructElem /S /P /P 13 0 R /Pg 4 0 R /K 0 /Alt (IDTREEONLY) >>",
+                ),
+            )
+            val doc = PdfDocument.open(file)
+            for (out in rewritesOf(doc.edit().apply { removePage(doc.pages[1]) })) {
+                val text = textOf(out)
+                for (gone in listOf("LINKTWO", "TWO", "NOTETWO", "IMAGEBYTES", "77 77", "TREEONLY")) assertFalse(gone in text, "$gone, tagged $tagged")
+                for (kept in listOf("VONE", "OPTONE") + if (tagged) listOf("ALTONE") else emptyList()) assertTrue(kept in text, kept)
+                assertEquals(listOf("one"), PdfDocument.open(out).formFields.map { it.fullyQualifiedName })
+            }
+        }
+    }
+
+    @Test
+    fun an_annotation_takes_the_text_of_its_element_along() {
+        val file = TestPdf.onePage(
+            "q Q", pageEntries = "/Annots [5 0 R 6 0 R]",
+            catalogEntries = "/StructTreeRoot 7 0 R /AcroForm << /Fields [5 0 R 6 0 R] >>",
+            extra = listOf(
+                "<< /Type /Annot /Subtype /Widget /FT /Ch /T (one) /V (VONE) /Opt [(VONE) (OPTONE)] /Rect [0 0 90 20] >>",
+                "<< /Type /Annot /Subtype /Widget /FT /Ch /T (two) /V (VTWO) /Rect [0 100 90 120] >>",
+                "<< /Type /StructTreeRoot /K [8 0 R 9 0 R] >>",
+                "<< /Type /StructElem /S /Form /P 7 0 R /Pg 3 0 R /K << /Type /OBJR /Obj 5 0 R >> /Alt (ALTONE) >>",
+                "<< /Type /StructElem /S /Form /P 7 0 R /Pg 3 0 R /K << /Type /OBJR /Obj 6 0 R >> /Alt (ALTTWO) >>",
+            ),
+        )
+        val edits = listOf<PdfEditor.(PdfDocument) -> Unit>(
+            { removeAnnotation(it.pages[0], PdfReference(5, 0)) },
+            { redactRegion(it.pages[0], KiteRectangle(0.0, 0.0, 50.0, 10.0)) },
+        )
+        for (edit in edits) for (out in rewritesOf(PdfDocument.open(file).let { doc -> doc.edit().apply { edit(doc) } })) {
+            val text = textOf(out)
+            for (gone in listOf("VONE", "OPTONE", "ALTONE")) assertFalse(gone in text, gone)
+            for (kept in listOf("VTWO", "ALTTWO")) assertTrue(kept in text, kept)
+        }
+    }
+
+    @Test
+    fun a_widget_of_a_field_tree_that_loops_can_be_removed() {
+        val file = TestPdf.onePage(
+            "q Q", pageEntries = "/Annots [5 0 R]", catalogEntries = "/AcroForm << /Fields [6 0 R] /XFA (XFACOPY) >>",
+            extra = listOf(
+                "<< /Type /Annot /Subtype /Widget /Rect [0 0 9 9] /Parent 6 0 R >>",
+                "<< /T (a) /V (LOOPVALUE) /Parent 7 0 R /Kids [5 0 R] >>",
+                "<< /T (b) /Parent 6 0 R /Kids [6 0 R] >>",
+            ),
+        )
+        val out = edited(file) { doc -> assertTrue(removeAnnotation(doc.pages[0], PdfReference(5, 0))) }
+        for (gone in listOf("LOOPVALUE", "XFACOPY")) assertFalse(gone in textOf(out), gone)
+        assertEquals(0, PdfDocument.open(out).pages[0].annotations.size)
     }
 }

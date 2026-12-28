@@ -75,28 +75,36 @@ internal object PdfRepair {
      * What [parse] reads at [start] of the file of [r], or null when that fails. A string or a comment
      * without an end runs to the end of the file, so a file of many such objects was read once for each
      * of them. Once [budget] is spent, an object is read from a copy that ends where [next] says the
-     * next one stands, and from the file only when that copy has a whole dictionary before `stream`.
+     * next one stands, and from the file only when that copy has a whole dictionary and `stream` after it.
+     * [parse] gets the reader, and what finds the end of a stream there when the file must not be searched.
      */
-    internal fun readWithin(budget: ReadBudget, r: ByteReader, start: Long, next: () -> Long, parse: (ByteReader) -> PdfObject): PdfObject? {
+    internal fun readWithin(
+        budget: ReadBudget, r: ByteReader, start: Long, next: () -> Long, parse: (ByteReader, ((Long) -> Long)?) -> PdfObject,
+    ): PdfObject? {
         if (budget.left <= 0) {
             r.seek(start)
             val end = next().let { if (it < 0) r.sizeLong else it }
             val piece = r.readBytes(minOf(end - start, MAX_PIECE).toInt())
-            val stream = ByteReader(piece).let { p ->
-                var at = p.indexOf(STREAM, 0)
-                // The keyword follows the dictionary, and a name such as /ObjStream has the word too.
-                while (at > 0 && piece[at - 1] != '>'.code.toByte() && !Lexer.isWhitespace(piece[at - 1].toInt() and 0xFF)) at = p.indexOf(STREAM, at + 1)
-                at
-            }
-            val whole = runCatching { parse(ByteReader(if (stream < 0) piece else piece.copyOf(stream))) }.getOrNull()
-            if (whole == null || stream < 0) return whole
+            // The parser asks for the end of a stream only once it read the dictionary and the keyword.
+            var stream = false
+            val whole = runCatching { parse(ByteReader(piece)) { stream = true; -1L } }.getOrNull()
+            if (!stream && whole !is PdfStream) return whole
         }
-        val value = runCatching { r.seek(start); parse(r) }.getOrNull()
+        val value = runCatching { r.seek(start); parse(r, null) }.getOrNull()
         budget.left -= r.posLong() - start
         return value
     }
 
-    private val STREAM = "stream".encodeToByteArray()
+    /** Where the next "N G obj" after [from] starts, or -1. The keyword alone can stand in a string. */
+    private fun nextHeader(bytes: ByteReader, from: Long): Long {
+        var at = from
+        while (true) {
+            val kw = indexOfToken(bytes, OBJ, at)
+            if (kw < 0) return -1L
+            parseHeaderBackwards(bytes, kw)?.let { return it.third }
+            at = kw + OBJ.size
+        }
+    }
 
     /** The longest object without a stream that a repair out of budget reads. */
     private const val MAX_PIECE = 16L shl 20
@@ -141,8 +149,8 @@ internal object PdfRepair {
             // that parses is kept, as MuPDF's pdf_repair_xref keeps it: a later copy cut off by a
             // partial download replaced the complete one before it, and the page went blank (#811).
             val r = reader.fork()
-            val obj = readWithin(budget, r, headerStart, { indexOfToken(bytes, OBJ, search) }) { from ->
-                Parser(Lexer(from), endstreamAfter = endstreamAfter.takeIf { from === r }, streamsOnDemand = streamsOnDemand && from === r).readIndirectObject().value
+            val obj = readWithin(budget, r, headerStart, { nextHeader(bytes, search) }) { from, end ->
+                Parser(Lexer(from), endstreamAfter = end ?: endstreamAfter, streamsOnDemand = streamsOnDemand && from === r).readIndirectObject().value
             } ?: continue
             entries[num] = XrefEntry.InUse(num, gen, headerStart)
             // The scan resumes after a stream it parsed, as MuPDF's pdf_repair_xref does, so the
@@ -174,8 +182,8 @@ internal object PdfRepair {
             val t = indexOfToken(bytes, TRAILER, tsearch)
             if (t < 0) break
             tsearch = t + TRAILER.size
-            val dict = readWithin(budget, reader.fork(), t + TRAILER.size, { indexOfToken(bytes, TRAILER, tsearch) }) {
-                Parser(Lexer(it)).readObject()
+            val dict = readWithin(budget, reader.fork(), t + TRAILER.size, { indexOfToken(bytes, TRAILER, tsearch) }) { from, _ ->
+                Parser(Lexer(from)).readObject()
             } as? PdfDictionary ?: continue
             dict["Root"]?.let { trailerRoots.add(it) }
             dict["Encrypt"]?.let { encrypt = it }

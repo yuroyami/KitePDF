@@ -29,7 +29,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `removeAnnotation` takes the popup of a comment along, and a widget takes its field out of the form.
 - A form loses `/XFA` once a field of it is redacted, removed, flattened or gets a new value.
 - An image blanked by a redaction keeps only the entries that draw it, and a redacted page loses its metadata.
-- A removed page takes the text of its structure elements out of a tagged PDF.
+- A removed page takes its annotations and the text of its structure elements out of a tagged PDF, and no structure
+  element keeps an object in the file that no page shows.
+- A path segment without a current point draws nothing on every canvas.
 - Damaged PDF, FDF, ICC and Type 1 data opens and draws in time, and a Lab colour with a reversed range draws.
 - `AwtCanvas` draws a curve that leads far off the page in time, and an SVG path that does not start with a move draws
   nothing.

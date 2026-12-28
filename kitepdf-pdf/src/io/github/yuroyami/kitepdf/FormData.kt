@@ -107,6 +107,7 @@ internal object FormData {
 
     private fun parseXfdf(xml: String): List<Pair<String, List<String>>> {
         val out = ArrayList<Pair<String, List<String>>>()
+        val names = NameBudget()
         // A stack of its own, since a file can nest its fields as deep as it likes.
         val open = ArrayList<Pair<Iterator<KiteXmlNode>, String?>>().apply { add(KiteXml.parse(xml).children.iterator() to null) }
         while (open.isNotEmpty()) {
@@ -119,7 +120,7 @@ internal object FormData {
                 "field" -> {
                     val full = nested(prefix, child.attrs["name"] ?: continue, open.size) ?: continue
                     val values = child.children.filterIsInstance<KiteXmlNode.Element>().filter { it.tag == "value" }.map(::textOf)
-                    if (values.isNotEmpty()) out += full to values
+                    if (values.isNotEmpty() && names.takes(full)) out += full to values
                     open.add(child.children.iterator() to full)
                 }
                 // `xfdf` and `fields` hold the fields.
@@ -136,6 +137,15 @@ internal object FormData {
         else -> "$prefix.$name"
     }
 
+    /**
+     * What the full names of one file may take together. Every field repeats the names above it, so a long
+     * name over many fields makes a list of any size from a small file. A form of 100,000 fields fits.
+     */
+    private class NameBudget {
+        private var left = 1 shl 24
+        fun takes(name: String): Boolean = (name.length <= left).also { if (it) left -= name.length }
+    }
+
     private fun parseFdf(data: ByteArray): List<Pair<String, List<String>>> {
         // An FDF file has the syntax of PDF without its cross-reference table, so each "n g obj" is read where it stands.
         val objects = HashMap<Long, PdfObject>()
@@ -146,8 +156,8 @@ internal object FormData {
         val endstreamAfter = PdfRepair.endstreamFinder(reader)
         for ((i, start) in starts.withIndex()) {
             var number = 0L
-            PdfRepair.readWithin(budget, reader, start, { starts.getOrElse(i + 1) { -1L } }) { from ->
-                Parser(Lexer(from), endstreamAfter = endstreamAfter.takeIf { from === reader }).readIndirectObject().also { number = it.number }.value
+            PdfRepair.readWithin(budget, reader, start, { starts.getOrElse(i + 1) { -1L } }) { from, end ->
+                Parser(Lexer(from), endstreamAfter = end ?: endstreamAfter).readIndirectObject().also { number = it.number }.value
             }?.let { objects[number] = it }
         }
         val refs = IndirectResolver { objects[it.objectNumber] }
@@ -155,6 +165,17 @@ internal object FormData {
         val out = ArrayList<Pair<String, List<String>>>()
         // Each field has one path to it (ISO 32000-1, 12.7.3.1), so one seen again is damage and is passed over.
         val seen = HashSet<Long>()
+        val names = NameBudget()
+        // Fields can share one value, which is read once.
+        val texts = HashMap<Long, String?>()
+        fun textOf(entry: PdfObject): String? {
+            fun read() = when (val v = entry.resolve(refs)) {
+                is PdfString, is PdfStream -> fieldTextOf(v)
+                is PdfName -> v.value
+                else -> null
+            }
+            return if (entry is PdfReference) texts.getOrPut(entry.objectNumber, ::read) else read()
+        }
         val open = ArrayList<Pair<Iterator<PdfObject>, String?>>().apply { add(fdf.getArray("Fields", refs).orEmpty().iterator() to null) }
         while (open.isNotEmpty()) {
             val (fields, prefix) = open.last()
@@ -164,13 +185,13 @@ internal object FormData {
             val field = item.resolve(refs) as? PdfDictionary ?: continue
             val partial = (field["T"]?.resolve(refs) as? PdfString)?.asText()
             val full = (if (partial == null) prefix else nested(prefix, partial, open.size)) ?: continue
-            val values = when (val v = field["V"]?.resolve(refs)) {
-                is PdfString, is PdfStream -> listOfNotNull(fieldTextOf(v))
-                is PdfName -> listOf(v.value)
-                is PdfArray -> v.mapNotNull { (it.resolve(refs) as? PdfString)?.asText() }
-                else -> emptyList()
+            val entry = field["V"]
+            val values = when (val v = entry?.resolve(refs)) {
+                is PdfArray -> v.mapNotNull { item -> if (item.resolve(refs) is PdfString) textOf(item) else null }
+                null -> emptyList()
+                else -> listOfNotNull(textOf(entry))
             }
-            if (values.isNotEmpty()) out += full to values
+            if (values.isNotEmpty() && names.takes(full)) out += full to values
             field.getArray("Kids", refs)?.let { open.add(it.iterator() to full) }
         }
         return out

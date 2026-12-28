@@ -146,7 +146,7 @@ val out = doc.edit().apply {
 - `FlattenMode.Print`, the default, draws what prints; `FlattenMode.Display` draws what shows on screen. A hidden annotation, and one the mode leaves out, stays an annotation.
 - `widgetsOnly = true` flattens only the form; links and popups always stay.
 - A field whose widgets are all flattened leaves the form, and a form with no field left goes. An annotation with no appearance stays, since nothing would draw it.
-- An `/XFA` entry, which repeats the values of the form in XML, goes once a field is flattened, redacted or removed or gets a new value, since the editor does not write that XML. The form works without it.
+- An `/XFA` entry, which repeats the values of the form in XML, goes once a field is flattened, redacted or removed or gets a new value, since the editor does not write that XML. The form works without it. For a signed form, `validate` counts the loss of `/XFA` as a part of filling the form in.
 - `flatten()` also takes the pages that this editor added. `flatten(page)` flattens one page.
 - An annotation on a layer stays on it, so it shows only while the layer does.
 
@@ -364,6 +364,8 @@ val page = doc.pages[0]
 editor.redactHits(page, page.textContent().search("Jane Doe"))
 ```
 
+The box of a hit is as tall as the font reaches, so in closely set text it touches the lines above and below. `redactHits` paints the whole box and removes the text of the line that was found, and the lines next to it stay. `redactRegions` with the same box takes them out too.
+
 For any other rectangle, `page.displayToPage(rect)` and `page.pageToDisplay(rect)` convert between the two.
 
 !!! warning
@@ -376,11 +378,11 @@ For any other rectangle, `page.displayToPage(rect)` and `page.pageToDisplay(rect
 - Paths (fills, strokes and curves) whose ink reaches a region, with the width of the pen.
 - Content in a form XObject, in the coordinates of each place that draws the form. When one form draws in several places, each place that needs a different redaction gets its own copy. A place that no region meets keeps the original form.
 - Annotations that meet a region, with their text, appearance, actions and attached files.
-- Form fields whose widget the redaction removes. The field leaves the form and loses its value, its default value, its names and its appearance, and the form loses `/XFA`, which repeats the values. A dynamic XFA form has no fields on its pages, so a redaction cannot reach its content: do not redact such a file with KitePDF.
+- Form fields whose widget the redaction removes. The field leaves the form and loses its value, its default value, its options, its names and its appearance, and the form loses `/XFA`, which repeats the values. A dynamic XFA form has no fields on its pages, so a redaction cannot reach its content: do not redact such a file with KitePDF.
 
 Then the editor paints an opaque black box over each region.
 
-The editor empties each object that it takes off the page. So a reference that the editor does not rewrite, such as the structure tree of a tagged PDF, cannot bring the content back.
+The editor empties each annotation and field that it takes off the page, and the rewrite leaves out the annotations. In a tagged PDF an element of the structure tree can name an image, a form or an annotation as its content. The rewrite keeps such a reference only where a page still shows the object, points it at the redacted copy where there is one, and takes the replacement text off the element. The page also loses its thumbnail, its metadata, its page-piece data and its associated files (`/AF`).
 
 Redaction removes too much rather than too little:
 
