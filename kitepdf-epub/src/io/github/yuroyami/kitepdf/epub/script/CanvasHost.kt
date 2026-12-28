@@ -46,8 +46,11 @@ internal class CanvasHost(
     private val fontOutlines: ((String, FontSpec) -> KitePath?)? = null,
     /** Asks for so many bytes more, and answers whether the scripts may hold them. */
     private val take: (Long) -> Boolean = { true },
+    /** Hears that text went from a canvas that became pixels. */
+    private val textLost: () -> Unit = {},
 ) {
-    private val owner = images.owner()
+    /** What the hrefs of the images of these canvases start with. */
+    val owner: String = images.owner()
 
     /** Each canvas's pixels, with the version of its drawing they show. */
     private val rasters = HashMap<CanvasContext, Pair<Int, KiteRaster>>()
@@ -160,7 +163,43 @@ internal class CanvasHost(
      */
     fun flatten(c: CanvasContext) {
         if (c.bitmap.width <= 0 || c.bitmap.height <= 0) c.bitmap.clear()
-        else if (fits(c.bitmap) && take(2 * pixelBytes(c.bitmap))) replace(c, rasterOf(c))
+        else if (fits(c.bitmap) && take(2 * pixelBytes(c.bitmap))) {
+            if (!keepsText(c.bitmap)) textLost()
+            replace(c, rasterOf(c))
+        }
+    }
+
+    /**
+     * Makes each long run of drawings between the texts of [c] one image, where [flatten] would lose the
+     * text. What is under a text stays under it.
+     */
+    fun flattenAroundText(c: CanvasContext) {
+        val b = c.bitmap
+        if (b.width <= 0 || b.height <= 0 || !fits(b)) return
+        b.flattenRuns { svg ->
+            if (!take(2 * pixelBytes(b))) return@flattenRuns null
+            val canvas = KiteRasterCanvas(b.width, b.height, null)
+            SvgImage.fromElement(svg, null, images::get)?.render(canvas, KiteMatrix.IDENTITY, load)
+            images.add(owner, CanvasPixels.straightened(canvas.toPremultipliedRaster()).toImageData()).also(unplaced::add)
+        }
+        unplaced.clear()
+        collect()
+    }
+
+    /**
+     * Lets go the images that nothing shows any more, and with [caches] also the pixels that can be drawn
+     * again, and makes a stack of images on a canvas one. Answers whether that helped.
+     */
+    fun trim(caches: Boolean): Boolean {
+        val before = bytes()
+        if (caches) {
+            for (c in contexts.values) if (c.bitmap.holdsImages(1) && keepsText(c.bitmap) && fits(c.bitmap)) replace(c, rasterOf(c))
+            // A canvas whose image is still to be made has its pixels nowhere else.
+            rasters.keys.removeAll { !it.bitmap.isLate }
+            copies.clear()
+        }
+        retainNamed()
+        return bytes() < before
     }
 
     /** Lets go what only the scripts used, once they are over: the layout has its own copy of what the canvases show. */
@@ -185,6 +224,8 @@ internal class CanvasHost(
     private fun costOf(c: CanvasContext, op: String, args: List<Any?>): Long {
         fun pathBytes() = ScriptMemory.SEGMENT * 2 * (paths[handle(args, 2)] ?: c.path).size
         fun raster() = if (rasters[c]?.first == c.bitmap.version) 0L else pixelBytes(c.bitmap)
+        // Many clips at once draw through an image of the area that they leave.
+        fun mask() = if (c.bitmap.masksWithImage(c.state.clip)) 2 * pixelBytes(c.bitmap) else 0L
         return when (op) {
             "get", "getStyle", "getTransform", "getDash", "measureText", "isPointInPath", "isPointInStroke", "restore", "reset", "beginPath",
             "translate", "scale", "rotate", "transform", "setTransform", "resetTransform",
@@ -193,11 +234,11 @@ internal class CanvasHost(
             "set" -> ScriptMemory.of(s(args, 3))
             "setDash" -> ((args.getOrNull(2) as? List<*>)?.size ?: 0) * 32L
             "clip" -> pathBytes() + ScriptMemory.HANDLE + c.state.clip.size * 8L
-            "fill", "stroke" -> pathBytes() + ScriptMemory.STATE
+            "fill", "stroke" -> pathBytes() + ScriptMemory.STATE + mask()
             "getImageData", "toDataURL", "encode" -> raster()
             "putImageData" -> raster() + pixelBytes(c.bitmap)
-            "drawImage", "pattern" -> ScriptMemory.STATE + copyCost(nodeOf(handle(args, 2)))
-            "fillRect", "strokeRect", "clearRect", "fillText", "strokeText" -> ScriptMemory.STATE + ScriptMemory.of(args.getOrNull(2) as? String ?: "")
+            "drawImage", "pattern" -> ScriptMemory.STATE + copyCost(nodeOf(handle(args, 2))) + if (op == "drawImage") mask() else 0L
+            "fillRect", "strokeRect", "clearRect", "fillText", "strokeText" -> ScriptMemory.STATE + mask() + ScriptMemory.of(args.getOrNull(2) as? String ?: "")
             else -> SEGMENTS * ScriptMemory.SEGMENT
         }
     }
@@ -245,7 +286,9 @@ internal class CanvasHost(
     private fun contentOf(c: CanvasContext): KiteXmlNode.Element? {
         val b = c.bitmap
         if (b.isBlank) return null
+        if (!keepsText(b) && b.weight > MAX_COPIED_TEXT_WEIGHT && b.hasNewRuns) flattenAroundText(c)
         if (!copiesPixels(b)) return b.copyFor("")
+        if (!keepsText(b)) textLost()
         val href = copies[c]?.takeIf { (version, href) -> version == b.version && images[href] != null }?.second
             ?: images.add(owner, CanvasPixels.straightened(rasterOf(c)).toImageData()).also { copies[c] = b.version to it }
         return CanvasBitmap.element("g").also {
@@ -308,8 +351,15 @@ internal class CanvasHost(
 
     /** Forgets the canvas images that no canvas, pattern or drawing in the layout names any more. */
     private fun collect() {
-        if (images.count(owner) <= KEEP_IMAGES) return
-        val live = HashSet<String>()
+        if (images.count(owner) > KEEP_IMAGES || images.bytes(owner) > KEEP_BYTES) retainNamed()
+    }
+
+    /** The images that [flattenAroundText] made and that the canvas does not name yet. */
+    private val unplaced = ArrayList<String>()
+
+    private fun retainNamed() {
+        val live = HashSet(unplaced)
+        for ((c, copy) in copies) if (copy.first == c.bitmap.version) live += copy.second
         for (c in contexts.values) c.bitmap.canvasImages(live)
         for (p in patterns.values) (p.source as? CanvasSource.Drawing)?.content?.let { CanvasBitmap.imagesIn(it, live) }
         for (set in shown.values) live.addAll(set)
@@ -590,6 +640,9 @@ internal class CanvasHost(
 
         /** Canvas images a set of canvases keeps before it looks for ones nothing names. */
         const val KEEP_IMAGES = 4
+
+        /** The same in bytes, for the images of large canvases. */
+        private const val KEEP_BYTES = 8L * 1024 * 1024
 
         /** How many segments one call adds to a path at most: eight for `roundRect`, four corners and four sides, and what starts and ends it. */
         private const val SEGMENTS = 12

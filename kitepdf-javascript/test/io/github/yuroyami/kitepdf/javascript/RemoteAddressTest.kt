@@ -103,4 +103,20 @@ class RemoteAddressTest {
             }
         }
     }
+
+    /** An address of the book loads however the book writes it and the script reads it back. */
+    @Test
+    fun an_address_of_the_book_loads_in_each_way_to_write_it(): TestResult = scriptTest {
+        val body = """<img id="i" alt="" width="9" height="9" src="https://EXAMPLE.com/a b.png?q=\u00e9"/><i data-src="https://example.com/late.png"/>
+            <img alt="" width="9" height="9" src="https&#58;//example.com/reference.png"/>
+            <p id="p">Text</p><style>.on { background-image: url(https\3a //example.com/escaped.png) }</style>
+            <script>function show(a) { var i = new Image(); i.src = a; }
+            show(document.getElementById('i').src); show(document.querySelector('i').getAttribute('data-src')); show('https://example.com/reference.png');
+            show('https://example.com/typed.png'); show('https://example.com/escaped.png'); show('https://example.com/other.png');</script>"""
+        open(body, files = mapOf("other.css" to "em { background: url(https://example.com/typed.png) }")).use { runner ->
+            val names = seen().map { it.substringAfterLast('/').substringBefore('?') }.toSet()
+            assertTrue(names.containsAll(listOf("late.png", "reference.png", "typed.png", "escaped.png", "a%20b.png")), "$names")
+            assertEquals(listOf("other.png"), runner.failures.map { it.message.orEmpty().substringAfter("example.com/").substringBefore(' ') })
+        }
+    }
 }

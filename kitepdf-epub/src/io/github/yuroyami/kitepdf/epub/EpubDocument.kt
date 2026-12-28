@@ -453,6 +453,21 @@ public class EpubDocument internal constructor(
     /** What the scripts of closed chapters left in the book, which every session over it counts. */
     internal val scriptLeftovers get() = parsed.scriptLeftovers
 
+    /**
+     * What puts the markup of [chapter], or of the frame of it that shows [frame], in the place of what its scripts
+     * made, without the canvas images of [canvases] and the blobs of [blobKey], or null for an SVG document,
+     * which keeps it. It holds the book and not this document.
+     */
+    internal fun treeDropper(chapter: Int, frame: String?, canvases: String, blobKey: Int): (() -> Unit)? {
+        if (stage != null) return null
+        val parsed = parsed
+        return {
+            parsed.dropTree(chapter, frame)
+            parsed.canvasImages.retainOnly(canvases, emptySet())
+            parsed.blobs.unpin(blobKey)
+        }
+    }
+
     /** The window a script of [chapter] sees, in points: a fixed page's viewport, else a page's content box (#41). */
     internal fun scriptViewportOf(chapter: Int): Pair<Double, Double> = stage?.viewport
         ?: if (parsed.isFixed(chapter)) viewportOf(chapter) else contentWidth to pageContentHeight
@@ -2636,8 +2651,9 @@ public data class EpubSettings(
      * into such an address, such as the answers of the reader, and so send it to any web server.
      *
      * False, the default, loads only an address that the manifest, the markup or a style sheet of the
-     * book names. Any other one gives the `error` event of a picture that does not load, and the
-     * `failures` of the script runner name it. A book without scripts does not change.
+     * book names. A script still chooses which of those load, so a book that names many can tell its
+     * server a little that way. Any other one gives the `error` event of a picture that does not load,
+     * and the `failures` of the script runner name it. A book without scripts does not change.
      */
     val remoteResourcesFromScripts: Boolean = false,
 ) {
@@ -2654,6 +2670,38 @@ public data class EpubSettings(
             "lineHeightScale must be finite and > 0"
         }
     }
+
+    /** What 0.16.0 had, for code that was compiled against it. */
+    @Deprecated("Only for code compiled against 0.16.0", level = DeprecationLevel.HIDDEN)
+    public constructor(
+        pageWidth: Double = 400.0, pageHeight: Double = 640.0, fontSize: Double = 12.0, margin: Double = 36.0,
+        fontFamily: ReaderFontFamily? = null, lineHeightScale: Double = 1.0, textColor: RgbColor? = null,
+        backgroundColor: RgbColor? = null, justify: Boolean? = null, usePublisherCss: Boolean = true,
+        layoutCacheBytes: Long = 48L * 1024 * 1024, hyphenate: Boolean? = null, resourceFetcher: EpubResourceFetcher? = null,
+        scrolled: Boolean? = null,
+    ) : this(
+        pageWidth, pageHeight, fontSize, margin, fontFamily, lineHeightScale,
+        textColor, backgroundColor, justify, usePublisherCss, layoutCacheBytes,
+        hyphenate, resourceFetcher, scrolled,
+        remoteResourcesFromScripts = false,
+    )
+
+    /** What 0.16.0 had, for code that was compiled against it. */
+    @Deprecated("Only for code compiled against 0.16.0", level = DeprecationLevel.HIDDEN)
+    public fun copy(
+        pageWidth: Double = this.pageWidth, pageHeight: Double = this.pageHeight, fontSize: Double = this.fontSize,
+        margin: Double = this.margin, fontFamily: ReaderFontFamily? = this.fontFamily,
+        lineHeightScale: Double = this.lineHeightScale, textColor: RgbColor? = this.textColor,
+        backgroundColor: RgbColor? = this.backgroundColor, justify: Boolean? = this.justify,
+        usePublisherCss: Boolean = this.usePublisherCss, layoutCacheBytes: Long = this.layoutCacheBytes,
+        hyphenate: Boolean? = this.hyphenate, resourceFetcher: EpubResourceFetcher? = this.resourceFetcher,
+        scrolled: Boolean? = this.scrolled,
+    ): EpubSettings = copy(
+        pageWidth, pageHeight, fontSize, margin, fontFamily, lineHeightScale,
+        textColor, backgroundColor, justify, usePublisherCss, layoutCacheBytes,
+        hyphenate, resourceFetcher, scrolled,
+        remoteResourcesFromScripts = remoteResourcesFromScripts,
+    )
 }
 
 /**

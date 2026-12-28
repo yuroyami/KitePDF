@@ -52,6 +52,24 @@ class PackedImageTest {
         assertEquals(0L, small.retainedBytes, "a picture over the limit is not kept")
     }
 
+    /** A page with more pictures than fit is painted again and again, and the ones that are kept help. */
+    @Test
+    fun a_page_that_does_not_fit_keeps_a_part_of_its_pictures() {
+        val cache = KiteDecodedImages(600_000) // Three pictures of 180,000 bytes.
+        fun packed(tint: Int) = KitePackedImage(file(false, tint), null, cache)
+        val page = List(5) { packed(it) }
+        fun paint(pictures: List<KitePackedImage>): Int = pictures.count { cache.find(it) != null || it.decode() == null }
+        assertEquals(0, paint(page), "nothing was drawn before")
+        repeat(4) { assertEquals(3, paint(page), "paint $it") }
+        // The next page takes the place of this one, and so does this one when the reader comes back.
+        val next = List(3) { packed(it + 10) }
+        paint(next)
+        assertEquals(3, paint(next))
+        repeat(2) { paint(page) }
+        assertEquals(3, paint(page))
+        assertTrue(cache.retainedBytes <= 600_000)
+    }
+
     @Test
     fun a_small_picture_keeps_its_samples_and_a_damaged_one_its_first_rows() {
         val cache = KiteDecodedImages(1L shl 20)

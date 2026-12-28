@@ -9,6 +9,7 @@ import io.github.yuroyami.kitepdf.core.xml.KiteXmlError
 import io.github.yuroyami.kitepdf.core.xml.KiteXmlNode
 import io.github.yuroyami.kitepdf.core.xml.KiteXmlToken
 import io.github.yuroyami.kitepdf.core.xml.XmlDocument
+import io.github.yuroyami.kitepdf.epub.write.CssEdit
 import io.github.yuroyami.kitepdf.epub.write.EpubMetadataEditor
 import io.github.yuroyami.kitepdf.epub.write.PackageMetadata
 
@@ -275,44 +276,71 @@ internal class ParsedEpub(
      * source or a track of a document, or an `url()` of a style. A script cannot add to it, so an address
      * that is not here carries what the script put into it.
      */
-    fun namesRemote(url: String): Boolean = url in namedRemotes
+    fun namesRemote(url: String): Boolean = url in namedRemotes || normalRemote(url) in namedRemotes
+
+    /** [url] as a script reads it back from the book: the URL parser writes hosts, spaces and letters its own way. */
+    private fun normalRemote(url: String): String =
+        io.github.yuroyami.kitepdf.epub.script.WhatwgUrl.parse(url)?.href(excludeFragment = true) ?: url.substringBefore('#')
 
     /** Read once, and only for a book whose scripts ran and that shows a remote address. */
     private val namedRemotes: Set<String> by lazy {
         val out = HashSet<String>()
-        fun add(address: String?) {
-            val url = address?.trim() ?: return
+        val read = HashSet<String>()
+        /** The remote address [value], or what a `data:` address names in its turn. */
+        fun add(value: String?, sheet: Boolean = false) {
+            val url = value?.trim() ?: return
             if (isRemoteUrl(url)) out += url.substringBefore('#')
-        }
-        fun document(text: String) {
-            if (!text.contains("https:", ignoreCase = true)) return
-            var style = false
-            for (token in KiteXml.tokenize(text)) when (token) {
-                is KiteXmlToken.Open -> {
-                    val name = token.name.substringAfterLast(':').lowercase()
-                    style = name == "style" && !token.selfClose
-                    for ((key, value) in token.attrs) when (val attr = key.substringAfterLast(':').lowercase()) {
-                        "src", "poster" -> if (name != "script") add(value)
-                        "href" -> if (name == "image" || name == "feimage") add(value)
-                        "srcset" -> for (part in value.split(SRCSET_SPACE)) add(part.trim(','))
-                        "style", "fill", "stroke", "filter", "mask" -> remoteCssUrls(value, out)
-                        else -> if (attr == "background") add(value)
-                    }
-                }
-                is KiteXmlToken.Close -> style = false
-                is KiteXmlToken.Text -> if (style) remoteCssUrls(token.text, out)
-                else -> {}
+            else if (KiteDataUrl.isDataUrl(url) && read.size < MAX_NAMING_FILES && read.add(url)) {
+                val type = KiteDataUrl.essenceOf(url)
+                if (sheet || type == "text/css") readTextAt(url)?.let { remoteCssUrls(it, out) }
+                else if (type != null && isDocument(type)) readTextAt(url)?.let { document(it, out, ::add) }
             }
         }
+        fun css(path: String) { if (read.add(path)) readTextAt(path)?.let { remoteCssUrls(it, out) } }
         for ((path, item) in itemsByPath) {
             if (isRemoteUrl(path)) { add(path); continue }
-            when (item.mediaType?.lowercase()) {
-                "text/css" -> readTextAt(path)?.let { remoteCssUrls(it, out) }
-                "application/xhtml+xml", "text/html", "image/svg+xml" -> readTextAt(path)?.let(::document)
+            val type = item.mediaType?.substringBefore(';')?.trim()?.lowercase()
+            when {
+                type == "text/css" || path.endsWith(".css", ignoreCase = true) -> css(path)
+                type != null && isDocument(type) -> readTextAt(path)?.let { text ->
+                    // A sheet that a document links is one whatever type the manifest gives it.
+                    document(text, out) { value, sheet -> if (sheet && !KiteDataUrl.isDataUrl(value.orEmpty()) && !isRemoteUrl(value.orEmpty())) css(EpubDocument.resolvePath(dirOf(path), value.orEmpty())) else add(value, sheet) }
+                }
             }
         }
-        for (chapter in spinePaths.indices) if (spinePaths[chapter] !in itemsByPath) document(chapterText(chapter))
+        for (chapter in spinePaths.indices) if (spinePaths[chapter] !in itemsByPath) document(chapterText(chapter), out, ::add)
+        HashSet(out).mapTo(out, ::normalRemote)
         out
+    }
+
+    private fun isDocument(type: String) = type == "application/xhtml+xml" || type == "text/html" || type == "image/svg+xml"
+
+    /**
+     * Gives [add] each address that the markup [text] names as a resource, and whether it is that of a style
+     * sheet, and [out] each one in its styles. A `data-` attribute counts, where a book keeps the address of a
+     * picture that its script loads late.
+     */
+    private fun document(text: String, out: MutableSet<String>, add: (value: String?, sheet: Boolean) -> Unit) {
+        var style = false
+        for (token in KiteXml.tokenize(text)) when (token) {
+            is KiteXmlToken.Open -> {
+                val name = token.name.substringAfterLast(':').lowercase()
+                style = name == "style" && !token.selfClose
+                for ((key, value) in token.attrs) when (val attr = key.substringAfterLast(':').lowercase()) {
+                    "src", "poster" -> if (name != "script") add(value, false)
+                    "href" -> when (name) {
+                        "image", "feimage", "img" -> add(value, false)
+                        "link" -> if (token.attrs.any { (k, v) -> k.equals("rel", ignoreCase = true) && v.contains("stylesheet", ignoreCase = true) }) add(value, true)
+                    }
+                    "srcset" -> for (part in value.split(SRCSET_SPACE)) add(part.trim(','), false)
+                    "style", "fill", "stroke", "filter", "mask" -> remoteCssUrls(value, out)
+                    else -> if (attr == "background") add(value, false) else if (attr.startsWith("data-")) for (part in value.split(SRCSET_SPACE)) add(part.trim(','), false)
+                }
+            }
+            is KiteXmlToken.Close -> style = false
+            is KiteXmlToken.Text -> if (style) remoteCssUrls(token.text, out)
+            else -> {}
+        }
     }
 
     /** Whether a font of [chapter] may come from a remote source, so each document resolves its faces (#38). */
@@ -420,6 +448,27 @@ internal class ParsedEpub(
         scriptedSpines[chapter] = spine
         revision++
         ++treeVersions[chapter]
+    }
+
+    /**
+     * Makes the layout read the document of [chapter] itself again, or of the frame of it that shows
+     * [frame], as it was before its scripts ran, and tells the viewers.
+     */
+    fun dropTree(chapter: Int, frame: String?) {
+        spineLock.withLock {
+            if (frame == null) {
+                if (scriptedSpines[chapter] == null) return
+                scriptedSpines[chapter] = null
+                ++treeVersions[chapter]
+            } else {
+                val key = chapter to frame
+                if (scriptedFrames.remove(key) == null) return
+                frameVersions[key] = (frameVersions[key] ?: 0) + 1
+                chapterFrameVersions[chapter]++
+            }
+            revision++
+        }
+        announceTreeChange()
     }
 
     /**
@@ -1065,11 +1114,14 @@ internal class ParsedEpub(
         private fun remoteCssUrls(text: String, into: MutableSet<String>) {
             if (!text.contains("url(", ignoreCase = true)) return
             CssScan.replaceUrls(text) { whole, content ->
-                val url = content.trim()
+                val url = CssEdit.unescape(content.trim())
                 if (isRemoteUrl(url)) into += url.substringBefore('#')
                 whole
             }
         }
+
+        /** The most `data:` addresses that are read for the remote ones in them. */
+        private const val MAX_NAMING_FILES = 10_000
 
         private val SRCSET_SPACE = Regex("\\s+")
 

@@ -11,8 +11,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - `PdfEditor.redactHits` redacts what a search found. `PdfPage.displayToPage` and `pageToDisplay` convert a rectangle
   between display space, which a search hit counts in, and the user space of the page, which the editor counts in.
-- `EpubScriptPolicy.documentMemoryLimitBytes` limits what the scripts of a book hold on the heap of the app, 64 MiB by
-  default. A script that asks for more gets a `QuotaExceededError`.
+- `EpubScriptPolicy.documentMemoryLimitBytes` limits what the scripts of a book hold on the heap of the app, 96 MiB by
+  default. A chapter that closed long ago then shows its own markup again, until it opens. A script that asks for more
+  gets a `QuotaExceededError`.
 - `KiteLinkAction.fromScript` and `KiteScriptHandler.onNavigationRequest` tell an address that a script opens on its own
   from one that the reader tapped.
 - `EpubSettings.remoteResourcesFromScripts` lets the scripts of a book load from any address.
@@ -22,13 +23,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Once the scripts of a book run, only the web addresses that the files of the book name load through `resourceFetcher`
   or a media overlay.
 - The viewer always asks before it opens an outside address that a script opens without a tap.
-- A canvas of a book with thousands of drawings becomes one image.
+- A canvas of a book with thousands of drawings becomes one image. Without text outlines from the host, only the
+  drawings between its texts do.
 
 ### Fixed
 
 - `removeAnnotation` takes the popup of a comment along, and a widget takes its field out of the form.
 - A form loses `/XFA` once a field of it is redacted, removed, flattened or gets a new value.
-- An image blanked by a redaction keeps only the entries that draw it, and a redacted page loses its metadata.
+- An image blanked by a redaction keeps only the entries that draw it, and a redacted page loses its metadata. The
+  structure element of redacted content loses its title, its alternative texts and its associated files too.
 - A removed page takes its annotations and the text of its structure elements out of a tagged PDF, and no structure
   element keeps an object in the file that no page shows.
 - A path segment without a current point draws nothing on every canvas.

@@ -144,7 +144,7 @@ internal object CssEdit {
     private fun isNameChar(c: Char?): Boolean = c != null && (c.isLetterOrDigit() || c == '-' || c == '_')
 
     /** CSS Syntax 3, 4.3.7. */
-    private fun unescape(s: String): String {
+    fun unescape(s: String): String {
         if ('\\' !in s) return s
         val out = StringBuilder(s.length)
         var i = 0

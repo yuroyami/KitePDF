@@ -46,11 +46,19 @@ public class EpubScriptPolicy(
      * About how many bytes the scripts of the book may hold outside their engines, on the heap of
      * the app: the elements, the text and the attributes they write, what they draw on canvases,
      * their blobs and their messages. It counts for the whole book, and what a closed chapter keeps
-     * of its scripts counts too. Past it a call that writes throws a `QuotaExceededError` in the script, and
+     * of its scripts counts too, until live chapters need the room: then the one that closed first
+     * shows its own markup again until it opens. Past the limit a call that writes throws a `QuotaExceededError` in the script, and
      * [EpubScriptRunner.failures] says so. Zero means no limit.
      */
-    public val documentMemoryLimitBytes: Long = 64L * 1024 * 1024,
+    public val documentMemoryLimitBytes: Long = 96L * 1024 * 1024,
 ) {
+    /** What 0.16.0 had, for code that was compiled against it. */
+    @Deprecated("Only for code compiled against 0.16.0", level = DeprecationLevel.HIDDEN)
+    public constructor(
+        enabled: Boolean = true, budgetMillis: Long = 5_000, instructionBudget: Int = 0,
+        memoryLimitBytes: Long = KiteJsScriptEngine.SCRIPT_MEMORY_LIMIT,
+    ) : this(enabled, budgetMillis, instructionBudget, memoryLimitBytes, documentMemoryLimitBytes = 96L * 1024 * 1024)
+
     public companion object {
         /** Scripts never run. */
         public val DENY: EpubScriptPolicy = EpubScriptPolicy(enabled = false)

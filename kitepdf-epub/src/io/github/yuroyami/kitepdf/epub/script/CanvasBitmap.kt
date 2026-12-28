@@ -94,6 +94,21 @@ internal class CanvasBitmap(var width: Int, var height: Int, private val clipIma
     var version: Int = 0
         private set
 
+    /** Whether [replaceWith] has an image that nothing asked for yet. */
+    val isLate: Boolean get() = late != null
+
+    /** [weight] after the last [flattenRuns]. */
+    private var weightOfRuns = 0
+
+    /** Whether so much was drawn since the last [flattenRuns] that another one can pay. */
+    val hasNewRuns: Boolean get() = weight > 2 * weightOfRuns
+
+    /** Whether the content is several images the size of this canvas, which is large, so that one of all takes less. */
+    val hasManyLargeImages: Boolean get() = width.toLong() * height >= LARGE_PIXELS && holdsImages(MAX_LARGE_IMAGES)
+
+    /** Whether the images in the content have more pixels than [count] images the size of this canvas. */
+    fun holdsImages(count: Int): Boolean = pictured > count * (width.toLong() * height / WEIGHT_PIXELS)
+
     val isBlank: Boolean get() = chunks.isEmpty() && late == null
 
     /** A fresh id inside this canvas. */
@@ -140,8 +155,90 @@ internal class CanvasBitmap(var width: Int, var height: Int, private val clipIma
         pictures.clear()
         hasText = false
         frames = 0
+        weightOfRuns = 0
         version++
     }
+
+    /** Whether to draw inside [clip] makes an image of the area it leaves first. */
+    fun masksWithImage(clip: List<CanvasClip>): Boolean = clip.size > MAX_CLIPS && clip.last() !in clipMasks
+
+    /**
+     * Makes each long run of drawings without text one image, and leaves the texts, and what blends with
+     * the drawings under it, as they are. [draw] draws a run, which comes as an `<svg>`, and answers the
+     * href of its image, or null to leave it.
+     */
+    fun flattenRuns(draw: (KiteXmlNode.Element) -> String?) {
+        settle()
+        openGroup = null
+        openClip = null
+        // An image must weigh much less than what it replaces.
+        val least = maxOf(MIN_RUN_WEIGHT, 2 * (width.toLong() * height / WEIGHT_PIXELS))
+        fun hasOwnPlace(el: KiteXmlNode.Element): Boolean = el.tag == "text" || "mix-blend-mode" in el.attrs["style"].orEmpty() ||
+            el.children.any { it is KiteXmlNode.Element && hasOwnPlace(it) }
+        fun thinned(items: List<KiteXmlNode>): List<KiteXmlNode> {
+            val out = ArrayList<KiteXmlNode>()
+            val run = ArrayList<KiteXmlNode.Element>()
+            fun end() {
+                val href = if (run.sumOf { weightOf(it) } <= least) null else draw(alone(element("g").also { it.children.addAll(run) }))
+                if (href == null) out.addAll(run) else out.add(imageOf(href))
+                run.clear()
+            }
+            for (item in items) {
+                if (item is KiteXmlNode.Element && !hasOwnPlace(item)) { run.add(item); continue }
+                end()
+                // The groups of a clip hold what a script drew in it.
+                val isClip = item is KiteXmlNode.Element && item.tag == "g" && item.attrs.keys.all { it == "clip-path" || it == "mask" }
+                out.add(if (isClip) KiteXmlNode.Element("g", (item as KiteXmlNode.Element).attrs).also { it.children.addAll(thinned(item.children)) } else item)
+            }
+            end()
+            return out
+        }
+        chunks = chunks.mapTo(ArrayList()) { chunk -> Chunk(thinned(chunk.items).mapTo(ArrayList()) { it as KiteXmlNode.Element }, chunk.erasersFrom) }
+        dropUnusedDefs()
+        // Everything counts anew.
+        drawn = chunks.sumOf { c -> c.items.sumOf { weightOf(it) } } + erasers.sumOf { weightOf(it) }
+        defined = defs.sumOf { weightOf(it) }
+        pictured = 0
+        pictures.clear()
+        hasText = false
+        for (el in defs) look(el)
+        for (c in chunks) c.items.forEach(::look)
+        erasers.forEach(::look)
+        weightOfRuns = weight
+        version++
+    }
+
+    /** Forgets the definitions that no drawing refers to any more. */
+    private fun dropUnusedDefs() {
+        val byId = defs.associateBy { it.attrs["id"] }
+        val used = HashSet<String>()
+        val open = ArrayList<KiteXmlNode.Element>()
+        for (c in chunks) open.addAll(c.items)
+        open.addAll(erasers)
+        while (open.isNotEmpty()) {
+            val el = open.removeAt(open.lastIndex)
+            for (c in el.children) if (c is KiteXmlNode.Element) open.add(c)
+            for ((name, value) in el.attrs) {
+                val id = referenceIn(name, value) ?: continue
+                if (used.add(id)) byId[id]?.let(open::add)
+            }
+        }
+        defs = defs.filterTo(ArrayList()) { it.attrs["id"] in used }
+        clipIds.values.retainAll(used)
+        clipMasks.values.retainAll(used)
+    }
+
+    /** The id that the attribute [name] with [value] refers to, or null. */
+    private fun referenceIn(name: String, value: String): String? = when {
+        name == "href" && value.startsWith("#") -> value.substring(1)
+        "url(#" in value -> value.substringAfter("url(#").substringBefore(')')
+        else -> null
+    }
+
+    /** The image [href] over the whole canvas. */
+    private fun imageOf(href: String): KiteXmlNode.Element = element(
+        "image", "href" to href, "x" to "0", "y" to "0", "width" to "$width", "height" to "$height", "preserveAspectRatio" to "none",
+    )
 
     /**
      * Replaces everything with an image that covers the canvas pixel for pixel, as `putImageData`
@@ -157,11 +254,7 @@ internal class CanvasBitmap(var width: Int, var height: Int, private val clipIma
     private fun settle() {
         val href = (late ?: return)()
         late = null
-        val image = element(
-            "image", "href" to href, "x" to "0", "y" to "0", "width" to "$width", "height" to "$height",
-            "preserveAspectRatio" to "none",
-        )
-        chunks.add(Chunk(arrayListOf(image), erasers.size))
+        chunks.add(Chunk(arrayListOf(imageOf(href)), erasers.size))
         depth = 1
     }
 
@@ -191,11 +284,7 @@ internal class CanvasBitmap(var width: Int, var height: Int, private val clipIma
         var deepest = 0
         for (c in el.children) if (c is KiteXmlNode.Element) deepest = maxOf(deepest, depthOf(c))
         for ((name, value) in el.attrs) {
-            val id = when {
-                name == "href" && value.startsWith("#") -> value.substring(1)
-                "url(#" in value -> value.substringAfter("url(#").substringBefore(')')
-                else -> continue
-            }
+            val id = referenceIn(name, value) ?: continue
             deepest = maxOf(deepest, defDepths[id] ?: 0)
         }
         return deepest + 1
@@ -413,6 +502,13 @@ internal class CanvasBitmap(var width: Int, var height: Int, private val clipIma
             for (c in el.children) sum += if (c is KiteXmlNode.Element) weightOf(c) else 1
             return sum
         }
+
+        /** The least weight of a run that [flattenRuns] makes an image. */
+        private const val MIN_RUN_WEIGHT = 64L
+
+        /** The pixels from which a canvas counts as large, and the images of its size that it may then hold. */
+        private const val LARGE_PIXELS = 250_000L
+        private const val MAX_LARGE_IMAGES = 1
 
         /** The clips that become groups, one in the other. More of them become one mask. */
         private const val MAX_CLIPS = 4

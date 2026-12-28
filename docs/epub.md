@@ -399,7 +399,7 @@ val book = EpubDocument.open(bytes, settings)
 
 A fetcher gets `https` URLs only, each one once for each book. KitePDF never gets a plain `http` URL, as EPUB Reading Systems 3.3 asks. The book keeps what it gets for as long as the book is open, up to 32 MiB.
 
-When the scripts of the book run, only a URL that the manifest, the markup or a style sheet of the book names loads. A URL that a script makes can carry what the script knows, such as the answers of the reader, to a web server. An image with such a URL gets the `error` event, a player gets no such source, and the `failures` of the runner name the URL. To load these too, for a book that you trust, set `remoteResourcesFromScripts = true`.
+When the scripts of the book run, only a URL that the manifest, the markup or a style sheet of the book names loads. A URL that a script makes can carry what the script knows, such as the answers of the reader, to a web server. An image with such a URL gets the `error` event, a player gets no such source, and the `failures` of the runner name the URL. A script still chooses which of the URLs in the book load, so a book that names many can send a little that way. To load the others too, for a book that you trust, set `remoteResourcesFromScripts = true`.
 
 The layout never waits for the network:
 

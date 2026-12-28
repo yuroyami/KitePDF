@@ -51,9 +51,15 @@ internal class BlobUrlStore {
         return url
     }
 
-    /** How many bytes of blobs the scripts of [chapter] made that the store still holds. */
-    fun bytesOf(chapter: Int): Long =
-        (live.values + revoked.values).sumOf { if (it.chapter == chapter) it.bytes.size + ScriptMemory.HANDLE else 0L }
+    /** How many bytes of blobs the store holds that the scripts of [chapter] made or its tree names. */
+    fun bytesOf(chapter: Int): Long {
+        val held = HashSet<Entry>(pinned[chapter]?.values.orEmpty())
+        (live.values + revoked.values).filterTo(held) { it.chapter == chapter }
+        return held.sumOf { it.bytes.size + ScriptMemory.HANDLE }
+    }
+
+    /** Forgets what the tree of [chapter] names, once nothing shows that tree. */
+    fun unpin(chapter: Int) = lock.withLock { pinned = pinned - chapter }
 
     /** Takes the entry of [url] out of the store, as `URL.revokeObjectURL` does. */
     fun revoke(url: String) {

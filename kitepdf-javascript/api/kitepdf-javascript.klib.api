@@ -21,6 +21,7 @@ final enum class io.github.yuroyami.kitepdf.javascript/PdfDocumentEvent : kotlin
 }
 
 final class io.github.yuroyami.kitepdf.javascript/EpubScriptPolicy { // io.github.yuroyami.kitepdf.javascript/EpubScriptPolicy|null[0]
+    constructor <init>(kotlin/Boolean = ..., kotlin/Long = ..., kotlin/Int = ..., kotlin/Long = ...) // io.github.yuroyami.kitepdf.javascript/EpubScriptPolicy.<init>|<init>(kotlin.Boolean;kotlin.Long;kotlin.Int;kotlin.Long){}[0]
     constructor <init>(kotlin/Boolean = ..., kotlin/Long = ..., kotlin/Int = ..., kotlin/Long = ..., kotlin/Long = ...) // io.github.yuroyami.kitepdf.javascript/EpubScriptPolicy.<init>|<init>(kotlin.Boolean;kotlin.Long;kotlin.Int;kotlin.Long;kotlin.Long){}[0]
 
     final val budgetMillis // io.github.yuroyami.kitepdf.javascript/EpubScriptPolicy.budgetMillis|{}budgetMillis[0]

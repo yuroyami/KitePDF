@@ -46,6 +46,22 @@ class BlobUrlStoreTest {
     }
 
     @Test
+    fun a_blob_counts_while_the_tree_of_its_chapter_names_it() {
+        val store = BlobUrlStore()
+        val url = store.create(origin, 0, ByteArray(1000), "image/png")
+        val live = store.bytesOf(0)
+        assertTrue(live >= 1000)
+        store.settle(0, tree(url))
+        assertEquals(live, store.bytesOf(0), "once")
+        store.closeChapter(0)
+        assertEquals(live, store.bytesOf(0), "the closed chapter still shows it")
+        assertEquals(0L, store.bytesOf(1))
+        store.unpin(0)
+        assertEquals(0L, store.bytesOf(0))
+        assertNull(store.resolve(url))
+    }
+
+    @Test
     fun a_revoked_url_lasts_until_its_call_ends_and_then_only_where_the_tree_names_it() {
         val store = BlobUrlStore()
         val shown = store.create(origin, 0, byteArrayOf(1), "image/png")

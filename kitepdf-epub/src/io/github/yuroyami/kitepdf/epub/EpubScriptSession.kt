@@ -89,7 +89,8 @@ import kotlin.math.roundToLong
  * engines but leaves the changed chapters as they are.
  *
  * At most [liveChapters] chapters keep their scripts running, as a reading system unloads the
- * chapters the reader left (#498). Opening one more closes the engine of the chapter used least
+ * chapters the reader left (#498), and fewer when what their scripts wrote takes more than half of
+ * what they may hold. Opening one more closes the engine of the chapter used least
  * recently, whose pages keep what its scripts made of them. When that chapter opens again, its
  * scripts start over from its own markup, as a page does when it loads again, and so does a
  * chapter that an earlier session's scripts changed. [unloadChapters] closes them all at once.
@@ -115,8 +116,9 @@ import kotlin.math.roundToLong
  * @param documentMemoryLimitBytes about how many bytes the scripts of the book may hold outside
  *   their engines: the elements, the text and the attributes they write, what they draw on
  *   canvases, their blobs and their messages. It counts for the book, so what a closed chapter
- *   keeps of its scripts counts too. Past it a call that writes throws a `QuotaExceededError` in the
- *   script, and [failures] says so. Zero means no limit.
+ *   keeps of its scripts counts too. When that needs the room, the chapter that closed first shows
+ *   its own markup again, until it opens and its scripts run once more. Past the limit a call that
+ *   writes throws a `QuotaExceededError` in the script, and [failures] says so. Zero means no limit.
  */
 public class EpubScriptSession(
     document: EpubDocument,
@@ -132,6 +134,18 @@ public class EpubScriptSession(
     init {
         require(liveChapters >= 1) { "liveChapters must be at least 1: $liveChapters" }
     }
+
+    /** What 0.16.0 had, for code that was compiled against it. */
+    @Deprecated("Only for code compiled against 0.16.0", level = DeprecationLevel.HIDDEN)
+    public constructor(
+        document: EpubDocument,
+        engineFor: (chapter: Int) -> KiteScriptEngine,
+        onConsole: (level: String, message: String) -> Unit = { _, _ -> },
+        clock: (() -> Long)? = null,
+        liveChapters: Int = Int.MAX_VALUE,
+        instanceKey: String? = null,
+        fontOutlines: ((text: String, font: FontSpec) -> KitePath?)? = null,
+    ) : this(document, engineFor, onConsole, clock, liveChapters, instanceKey, fontOutlines, ScriptMemory.DEFAULT_LIMIT)
 
     /** The document whose layout the scripts measure: the one the session was made with, or the last that [attach] took. */
     @kotlin.concurrent.Volatile
@@ -394,8 +408,9 @@ public class EpubScriptSession(
         val frames = if (liveChapters > 1) all.map { it.first }.filter(document::isScriptedFrame) else emptyList()
         if (!scripted && frames.isEmpty()) return null
         // Room first: an engine that cannot share its thread opens only once the other has closed.
+        // The same when those open hold so much that another one could not write.
         var dropped = false
-        while (chapters.size >= liveChapters) {
+        while (chapters.size >= liveChapters || (chapters.isNotEmpty() && memory.isCrowded)) {
             val eldest = chapters.keys.first()
             chapters.remove(eldest)?.let { if (it.timers > 0) dropped = true; it.close() }
         }
@@ -773,7 +788,13 @@ public class EpubScriptSession(
             load = { href -> document.svgResource(dir, href, chapter) },
             fontOutlines = fontOutlines,
             take = ::take,
+            textLost = {
+                if (!toldOfText) recordFailure(KiteScriptException("$label: a canvas with thousands of drawings became one image without its text, since the host gives no text outlines"))
+                toldOfText = true
+            },
         )
+
+        private var toldOfText = false
 
         /** Asks for [bytes] more for the scripts, and tells of the limit when they may not have them. */
         private fun take(bytes: Long): Boolean {
@@ -785,8 +806,9 @@ public class EpubScriptSession(
         }
 
         /** What this window holds, for [memory]. */
-        private val held = ScriptMemory.Window {
-            dom.bytes() + canvases.bytes() + document.blobUrls.bytesOf(blobKey) + imageSizes.keys.sumOf { ScriptMemory.of(it) } +
+        private val held = object : ScriptMemory.Window {
+            override fun trim(caches: Boolean): Boolean = canvases.trim(caches)
+            override fun bytes(): Long = dom.bytes() + canvases.bytes() + document.blobUrls.bytesOf(blobKey) + imageSizes.keys.sumOf { ScriptMemory.of(it) } +
                 deliveries.sumOf { if (it.source == windowId) ScriptMemory.HANDLE + ScriptMemory.of(it.text) else 0L }
         }
 
@@ -1072,7 +1094,7 @@ public class EpubScriptSession(
             runCatching { opened?.close() }
             document.blobUrls.closeChapter(blobKey)
             canvases.release()
-            memory.close(held)?.let { document.scriptLeftovers.leave(path, it) }
+            memory.close(held)?.let { document.scriptLeftovers.leave("$chapter/$path", it, document.treeDropper(chapter, frame, canvases.owner, blobKey)) }
         }
 
         /** Runs the document's scripts, then [beforeLoad], then the load event. */
@@ -1097,7 +1119,7 @@ public class EpubScriptSession(
                 commit()
                 return
             }
-            document.scriptLeftovers.reopen(path)
+            document.scriptLeftovers.reopen("$chapter/$path")
             memory.open(held)
             // Scripts run here, so `noscript` content does not show, as in a browser that runs them.
             for (noscript in elementsIn(dom.root, "noscript")) dom.remove(null, noscript)

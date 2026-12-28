@@ -1,7 +1,10 @@
 package io.github.yuroyami.kitepdf.javascript
 
+import io.github.yuroyami.kitecanvas.vector.KiteMatrix
+import io.github.yuroyami.kitepdf.core.render.RecordingCanvas
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertTrue
 import kotlinx.coroutines.test.TestResult
 
 /** A canvas keeps what is on it however many drawings, clips and copies come after (#1245). */
@@ -114,5 +117,43 @@ class CanvasDepthTest {
     fun a_canvas_that_draws_itself_keeps_its_picture(): TestResult = scriptTest {
         val script = "x.fillStyle = '#0000ff'; x.fillRect(0, 0, 20, 20); for (var i = 0; i < 40; i++) x.drawImage(x.canvas, 0, 0); log(at(10, 10));"
         assertEquals(listOf("0,0,255,255"), run(script))
+    }
+
+    private val many = "for (var i = 0; i < 4500; i++) { x.fillStyle = 'rgb(' + i % 256 + ',9,9)'; x.fillRect(i % 200, 60 + i % 90, 3, 3); }"
+
+    /** What the page draws for a canvas that [script] draws on: the calls, and the failures. */
+    private suspend fun shown(script: String): Pair<List<RecordingCanvas.Call>, List<String>> {
+        val book = scripted("<canvas id=\"c\" width=\"200\" height=\"150\"></canvas>", "var x = $('#c').getContext('2d'); x.font = '12px serif';\n$script\nlog('ran');")
+        val failures = ArrayList<String>()
+        assertEquals(listOf("ran"), logOf(book, failures, patient))
+        val canvas = RecordingCanvas()
+        for (page in book.pages) page.renderTo(canvas, KiteMatrix.IDENTITY)
+        return canvas.calls to failures
+    }
+
+    /** Without text outlines pixels cannot show a text, so only what is drawn between the texts becomes an image. */
+    @Test
+    fun text_stays_when_the_drawings_around_it_become_an_image(): TestResult = scriptTest {
+        val label = "x.fillStyle = '#000'; x.fillText('FIRST', 5, 20);"
+        val last = "x.fillStyle = '#000'; x.fillText('LAST', 5, 40);"
+        val scripts = mapOf(
+            "points after" to "$label $many $last",
+            "in a clip" to "x.beginPath(); x.rect(0, 0, 190, 140); x.clip(); $label $many $last",
+            "a sprite" to "var s = document.createElement('canvas'), page = x; s.width = 200; s.height = 150; x = s.getContext('2d'); " +
+                "$label ${many.replace("4500", "1100")} $last page.drawImage(s, 0, 0);",
+        )
+        for ((name, script) in scripts) {
+            val (calls, failures) = shown(script)
+            val said = calls.filterIsInstance<RecordingCanvas.Call.Glyphs>().joinToString(" ") { it.text }
+            assertTrue("FIRST" in said && "LAST" in said, "$name: $said")
+            assertTrue(calls.size < 2000, "$name: ${calls.size} calls")
+            assertEquals(emptyList(), failures, name)
+        }
+    }
+
+    @Test
+    fun a_canvas_that_loses_its_text_says_so(): TestResult = scriptTest {
+        val (_, failures) = shown("for (var i = 0; i < 17000; i++) x.fillText('t', i % 150, i % 140);")
+        assertEquals(1, failures.count { "without its text" in it }, "$failures")
     }
 }

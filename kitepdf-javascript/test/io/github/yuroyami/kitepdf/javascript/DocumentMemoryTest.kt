@@ -1,5 +1,7 @@
 package io.github.yuroyami.kitepdf.javascript
 
+import io.github.yuroyami.kitepdf.core.KiteLocation
+import io.github.yuroyami.kitepdf.epub.EpubDocument
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
@@ -94,5 +96,82 @@ class DocumentMemoryTest {
         // The chapter's own scripts start over from its markup, so what they left before does not count twice.
         repeat(3) { assertEquals(listOf("wrote"), logOf(book, policy = small)) }
         assertTrue(book.pageCount > 0)
+    }
+
+    /** A book of [count] chapters, each with a script of [script], in which `chapter` is its number. */
+    private fun chapters(count: Int, script: String): EpubDocument = ScriptBooks.book(
+        items = (0 until count).map { ScriptBooks.Item("c$it.xhtml", "application/xhtml+xml", properties = "scripted", spine = true) },
+        files = (0 until count).associate { "c$it.xhtml" to ScriptBooks.xhtml(body = "<p>Own words</p><script><![CDATA[var chapter = $it; $script]]></script>") },
+    )
+
+    /** The text of the pages of [chapter]. */
+    private fun EpubDocument.chapterText(chapter: Int): String =
+        (0 until pageCountIn(chapter)).joinToString("") { page(KiteLocation(chapter, it)).extractText() }
+
+    /** The reader goes on to the next chapters, however many before them were written by their scripts. */
+    @Test
+    fun the_chapters_before_make_room_for_the_next(): TestResult = scriptTest {
+        // Each chapter takes about a third of the limit, so the live ones alone would fill it.
+        val book = chapters(12, "for (var i = 0; i < 13; i++) document.body.appendChild(document.createElement('p')).setAttribute('title', 'x'.repeat(100000)); document.body.appendChild(document.createTextNode('made'));")
+        fun hasMade(chapter: Int) = "made" in book.chapterText(chapter)
+        EpubScriptRunner(book, small).use { runner ->
+            for (chapter in 0 until 12) {
+                runner.chapterOpened(chapter)
+                assertEquals(emptyList(), runner.failures.map { it.message }, "chapter $chapter")
+                assertTrue(hasMade(chapter), "chapter $chapter")
+            }
+            assertTrue(hasMade(10), "the chapter before stays")
+            assertTrue(!hasMade(0) && "Own words" in book.chapterText(0), "the first one shows its markup")
+            runner.chapterOpened(0)
+            assertTrue(hasMade(0), "and what its scripts make once it opens again")
+            assertEquals(emptyList(), runner.failures.map { it.message })
+        }
+    }
+
+    /** What a closed chapter still shows of its blobs counts, and goes with the chapter. */
+    @Test
+    fun the_blobs_of_the_chapters_before_make_room_too(): TestResult = scriptTest {
+        val book = chapters(8, "var i = document.createElement('img'); i.src = URL.createObjectURL(new Blob([new Uint8Array(3000000)], { type: 'image/png' })); document.body.appendChild(i);")
+        EpubScriptRunner(book, small).use { runner ->
+            for (chapter in 0 until 8) {
+                runner.chapterOpened(chapter)
+                assertEquals(emptyList(), runner.failures.map { it.message }.filter { "limit" in it.orEmpty() }, "chapter $chapter")
+            }
+        }
+    }
+
+    @Test
+    fun a_mask_of_many_clips_counts(): TestResult = scriptTest {
+        val script = """
+            var kept = [], n = 0;
+            try {
+              for (; n < 200; n++) {
+                var c = document.createElement('canvas'); c.width = c.height = 500; kept.push(c); document.body.appendChild(c); var x = c.getContext('2d');
+                for (var i = 0; i < 6; i++) { x.beginPath(); x.arc(250, 250, 240 - i, 0, 7); x.clip(); }
+                x.fillRect(0, 0, 500, 500);
+              }
+              log('went on');
+            } catch (e) { log(e.name + ' ' + (n > 1 && n < 20)); }
+        """.trimIndent()
+        assertEquals(listOf("QuotaExceededError true"), logOf(scripted("", script), ArrayList(), small))
+    }
+
+    /** An animation on a large canvas needs little more than its pixels, however many frames it draws. */
+    @Test
+    fun a_large_canvas_animates(): TestResult = scriptTest {
+        val frames = mapOf(
+            "pixels" to "x.putImageData(data, n, 0);",
+            "double buffer" to "y.fillStyle = 'rgb(' + n + ',0,0)'; for (var i = 0; i < 100; i++) y.fillRect(i, n, 5, 5); x.drawImage(back, 0, 0);",
+        )
+        for ((name, frame) in frames) {
+            val script = """
+                var x = $('#c').getContext('2d'), back = document.createElement('canvas'), n = 0; back.width = back.height = 600;
+                var y = back.getContext('2d'), data = x.createImageData(600, 600);
+                function draw() { $frame if (++n < 18) setTimeout(draw, 16); else log('done'); }
+                draw();
+            """.trimIndent()
+            val failures = ArrayList<String>()
+            assertEquals(listOf("done"), logOf(scripted("<canvas id=\"c\" width=\"600\" height=\"600\"></canvas>", script), failures, small), "$name $failures")
+        }
     }
 }

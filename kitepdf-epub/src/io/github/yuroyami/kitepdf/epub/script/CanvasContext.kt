@@ -377,8 +377,13 @@ internal class CanvasContext(val canvas: KiteXmlNode.Element, private val host: 
      */
     private fun settle() {
         val weight = bitmap.weight
-        if (bitmap.depth > MAX_DEPTH || weight > MAX_WEIGHT) host.flatten(this)
-        else if (weight > MAX_WEIGHT_OVER_FRAMES && bitmap.frames > MAX_FRAMES && host.keepsText(bitmap)) host.flatten(this)
+        if (bitmap.depth > MAX_DEPTH) host.flatten(this)
+        else if (host.keepsText(bitmap)) {
+            if (weight > MAX_WEIGHT || (weight > MAX_WEIGHT_OVER_FRAMES && bitmap.frames > MAX_FRAMES) || bitmap.hasManyLargeImages) host.flatten(this)
+        } else if (weight > MAX_WEIGHT && bitmap.hasNewRuns) {
+            host.flattenAroundText(this)
+            if (bitmap.weight > MAX_TEXT_WEIGHT) host.flatten(this)
+        }
     }
 
     /** The operations that read the canvas as an image: each source or destination masked by the other's alpha. */
@@ -710,8 +715,11 @@ internal class CanvasContext(val canvas: KiteXmlNode.Element, private val host: 
         /** How deep the content of a canvas may nest before it becomes pixels. The SVG painter stops at 32, and one operation adds up to ten steps. */
         private const val MAX_DEPTH = 14
 
-        /** The weight at which a canvas becomes pixels, whatever its text. */
+        /** The weight at which a canvas becomes pixels, or the drawings between its texts when pixels cannot show those. */
         private const val MAX_WEIGHT = 4000
+
+        /** The weight at which a canvas becomes pixels and loses its texts, which are then thousands. */
+        private const val MAX_TEXT_WEIGHT = 16_000
 
         /** The weight at which it does when it was shown more than [MAX_FRAMES] times since it was blank or one image. */
         private const val MAX_WEIGHT_OVER_FRAMES = 128
