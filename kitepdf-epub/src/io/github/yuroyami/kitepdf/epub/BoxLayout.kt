@@ -2241,7 +2241,7 @@ internal class BoxLayout(
         // The arithmetic is in functions of its own, as in [flexRow]: this one takes stack at each level of nested boxes.
         val s = box.style
         val items = gridItems(box, contentLeft, contentW, contentTop)
-        if (items.isEmpty()) return ownHeight ?: 0.0
+        if (items.isEmpty()) { itemsNeed = 0.0; return ownHeight ?: 0.0 }
         val rows = placeInTracks(items, s, contentW, ownHeight, least)
         // The height of the area of an item is known only after the rows.
         val around = heightBase

@@ -201,6 +201,7 @@ class GeneratedBoxTest {
         for (style in listOf("display:flex;justify-content:center;align-items:center", "display:grid;place-items:center", "display:flex;flex-direction:column;justify-content:center")) {
             assertEquals(listOf(listOf(0.0, 60.0), listOf(60.0, 20.0)), places("height:100%;$style$plate", caption), style)
         }
+        assertEquals(listOf(listOf(0.0, 60.0), listOf(60.0, 20.0)), places("height:100%;display:grid", caption), "an empty grid")
         val nested = "height:30pt;display:flex;flex-direction:column|<div style='height:120pt;flex-shrink:.4'>x</div><p>p</p>"
         val (first, second) = places(nested, caption)
         assertTrue(second[0] >= first[0] + first[1] - 1e-6, "what follows a nested column comes after it: $first $second")
