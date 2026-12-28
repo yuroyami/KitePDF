@@ -179,6 +179,26 @@ class GeneratedBoxTest {
         assertEquals(listOf(40, 30, 70, 50), red("<p>x</p><div style='margin-left:30pt;height:40pt;transform:rotate(0deg)'>$inside</div>"), "a transformed box holds it")
     }
 
+    /** The places of Chromium (CSS Flexbox 1, 4.5; #1472). */
+    @Test
+    fun an_item_of_a_column_shrinks_to_its_content() {
+        fun places(vararg styles: String): List<List<Double>> {
+            val items = styles.joinToString("") { "<div class='i' style='${it.substringBefore('|')}'>${it.substringAfter('|', "")}</div>" }
+            val root = layoutOf("<div style='display:flex;flex-direction:column;height:80pt'>$items</div>", "div,p{margin:0;font-size:10pt;line-height:20pt}", width = 100.0)
+            return root.all().filter { it.source?.attrs?.get("class") == "i" }.map { listOf(it.y, it.borderBoxHeight) }
+        }
+        val caption = "|two"
+        assertEquals(listOf(listOf(0.0, 60.0), listOf(60.0, 20.0)), places("height:100%", caption))
+        assertEquals(listOf(listOf(0.0, 60.0), listOf(60.0, 20.0)), places("height:100%|x", caption))
+        assertEquals(listOf(listOf(0.0, 70.0), listOf(70.0, 20.0)), places("height:100%|<div style='height:70pt'></div>", caption))
+        assertEquals(listOf(listOf(0.0, 60.0), listOf(60.0, 20.0)), places("height:100%|<div style='height:50%'></div>", caption), "with a share inside")
+        assertEquals(listOf(listOf(0.0, 80.0), listOf(80.0, 20.0)), places("height:100%;flex-shrink:0", caption))
+        assertEquals(listOf(listOf(0.0, 40.0), listOf(40.0, 40.0)), places("height:60pt", "height:60pt"))
+        assertEquals(listOf(listOf(0.0, 30.0), listOf(30.0, 50.0)), places("height:60pt;flex-shrink:3", "height:60pt"))
+        assertEquals(listOf(listOf(0.0, 50.0), listOf(50.0, 30.0)), places("height:60pt;padding:10pt 0", "height:60pt"))
+        assertEquals(listOf(listOf(0.0, 75.0), listOf(75.0, 20.0)), places("height:100%;min-height:75pt", caption))
+    }
+
     /** A clip cuts an absolute box only when that counts its place from the clip or from a box in it (CSS 2.1, 11.1.1; #1472). */
     @Test
     fun a_clip_leaves_alone_the_absolute_boxes_that_it_does_not_hold() {

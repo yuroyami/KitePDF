@@ -691,7 +691,11 @@ internal class BoxLayout(
             // So does a hidden line of generated text without a height, as in the clearfix of many books.
             val unseen = !s.visible && s.heightPt == 0.0 && box.children.all { c -> c is TextBlockBox && c.runs.none { it.visible } }
             if (contentH < least && !hairline && !unseen) contentH = least
-            forcedHeight?.let { contentH = maxOf(contentH, it - verticalInsets(s)) }
+            forcedHeight?.let {
+                val given = it - verticalInsets(s)
+                // An item of a column can be less high than its style asks, but not than its content (CSS Flexbox 1, 4.5).
+                contentH = if (s.heightPt != null && given < contentH) maxOf(given, least, s.minHeightPt ?: 0.0) else maxOf(contentH, given)
+            }
             box.borderBoxHeight = s.borderTop.effective + s.paddingTopPt + contentH + s.paddingBottomPt + s.borderBottom.effective
             if (looseCell) alignCell(box)
             box.marker?.let { marker ->
@@ -856,7 +860,7 @@ internal class BoxLayout(
     private var naturalPictures = false
 
     /** How high the first pass over an item was, at [width], under [base] and with or without [naturalPictures]. */
-    private class FirstPass(val width: Double, val base: HeightBase, val natural: Boolean, val height: Double)
+    private class FirstPass(val width: Double, val base: HeightBase, val natural: Boolean, val height: Double, val content: Double)
     private val firstPasses = HashMap<LayoutBox, FirstPass>()
 
     /**
@@ -898,7 +902,7 @@ internal class BoxLayout(
         val natural = outerNatural || known
         val before = firstPasses[b]
         if (before != null && before.width == width && before.natural == natural && before.base.same(heightBase)) {
-            b.x = left; b.y = top; b.borderBoxWidth = width; b.borderBoxHeight = before.height
+            b.x = left; b.y = top; b.borderBoxWidth = width; b.borderBoxHeight = before.height; (b as? BlockBox)?.naturalHeight = before.content
             return
         }
         val outer = provisional
@@ -907,7 +911,7 @@ internal class BoxLayout(
         layoutFlexItem(b, left, top, width)
         provisional = outer
         naturalPictures = outerNatural
-        firstPasses[b] = FirstPass(width, heightBase, natural, b.borderBoxHeight)
+        firstPasses[b] = FirstPass(width, heightBase, natural, b.borderBoxHeight, (b as? BlockBox)?.naturalHeight ?: 0.0)
     }
 
     /** Lays [b] out where it is at the height it gets, or without one at the height of its style, unless this is a first pass itself. */
@@ -921,6 +925,13 @@ internal class BoxLayout(
         val to = maxOf(b.borderBoxHeight, highest(b)?.let { minOf(it, height) } ?: height)
         if (again) secondPass(b, to, inside)
         b.borderBoxHeight = maxOf(b.borderBoxHeight, to)
+        follow(b)
+    }
+
+    /** Makes the item [b] [height] high, which is less than its style asks and no less than its content, as [stretch] does. */
+    private fun shrink(b: LayoutBox, height: Double, again: Boolean, inside: HeightBase?) {
+        if (again) secondPass(b, height, inside)
+        if (!again || provisional) b.borderBoxHeight = height
         follow(b)
     }
 
@@ -1494,6 +1505,10 @@ internal class BoxLayout(
         /** The distance from the item's border-box top to its first baseline. */
         var baseline = 0.0
         val outer: Double get() = marginStart + target + marginEnd
+
+        /** Its paddings and borders on the main axis, which take no part in the shrinking (9.7, step 4c). */
+        var insets = 0.0
+        val scaledShrink: Double get() = flex.shrink * (base - insets).coerceAtLeast(0.0)
     }
 
     /**
@@ -1567,6 +1582,7 @@ internal class BoxLayout(
             item.autoStart = !anonymous && (if (fromRight) s.marginRightAuto else s.marginLeftAuto)
             item.autoEnd = !anonymous && (if (fromRight) s.marginLeftAuto else s.marginRightAuto)
             val insets = horizontalInsets(b)
+            item.insets = insets
             val width = if (anonymous || b is ImageBox) null else s.widthPt
             // 9.2.3: the flex base size, from flex-basis, else from the width, else from the content.
             item.base = when (val basis = item.flex.basis) {
@@ -1687,7 +1703,11 @@ internal class BoxLayout(
             firstPass(item.box, contentLeft, contentTop, width, item.again, known = !open)
         }
         val mainSize = columnHeights(items, fs, contentW, definiteHeight, least)
-        for (item in items) stretch(item.box, item.target, item.again, if (item.again) shareBase(item, contentW, open) else null)
+        for (item in items) {
+            val inside = if (item.again) shareBase(item, contentW, open) else null
+            if (item.target < item.box.borderBoxHeight - FLEX_EPSILON) shrink(item.box, item.target, item.again, inside)
+            else stretch(item.box, item.target, item.again, inside)
+        }
         placeColumn(box.style, items, contentLeft, contentW, contentTop, mainSize)
         return maxOf(mainSize, items.sumOf { it.outer } + fs.rowGap * (items.size - 1))
     }
@@ -1733,14 +1753,16 @@ internal class BoxLayout(
             item.marginStart = marginTop(b)
             item.marginEnd = marginBottom(b)
             val insets = verticalInsets(b)
+            item.insets = insets
             val content = b.borderBoxHeight
             item.base = when (val basis = item.flex.basis) {
                 is FlexBasis.Length -> flexBase(b, basis.pt, insets)
                 is FlexBasis.Percent -> definiteHeight?.let { flexBase(b, basis.fraction * it, insets) } ?: content
                 else -> if (!anonymous && b !is ImageBox && inHeight.heightPt != null) inHeight.heightPt + insets else content
             }
-            // Laid-out content is never cut, so an item never shrinks below it.
-            item.min = content
+            // Laid-out content is never cut, so an item never shrinks below it, but it does below a height of its own (4.5).
+            item.min = if (b !is BlockBox || definiteHeight == null || inHeight.heightPt == null) content
+            else maxOf(b.naturalHeight, insets + (inHeight.minHeightPt ?: 0.0)).coerceAtMost(content)
             item.max = maxOf(content, if (!anonymous && inHeight.maxHeightPt != null) inHeight.maxHeightPt + insets else Double.MAX_VALUE)
             item.hypo = item.base.coerceIn(item.min, item.max)
         }
@@ -1826,11 +1848,11 @@ internal class BoxLayout(
             // A sum of factors below 1 hands out only that share of the space (9.7, step 4b).
             val factors = open.sumOf { if (growing) it.flex.grow else it.flex.shrink }
             if (factors < 1.0 && kotlin.math.abs(initialFree * factors) < kotlin.math.abs(free)) free = initialFree * factors
-            val scaled = open.sumOf { it.flex.shrink * it.base }
+            val scaled = open.sumOf { it.scaledShrink }
             for (item in open) {
                 item.target = when {
                     growing -> item.base + free * item.flex.grow / factors
-                    scaled > 0.0 -> item.base + free * item.flex.shrink * item.base / scaled
+                    scaled > 0.0 -> item.base + free * item.scaledShrink / scaled
                     else -> item.base
                 }
             }

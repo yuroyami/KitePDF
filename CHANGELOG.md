@@ -15,6 +15,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   depth draws nothing. The back of a card shows when the card itself hides its own (#1472).
 - `overflow: hidden` crops a picture that a transform moves inside it, a transform or an opacity reaches what its box
   holds on the next page, and a transformed box holds its absolute boxes (#1472).
+- An item of a flex column shrinks to its content, so a caption under a plate of full height stays on its page (#1472).
 - A note or a page number set in the margin shows when a box around it has `overflow: hidden` (#1472).
 - `clientWidth` and `clientHeight` in the scripts of a book leave the borders out (#1472).
 
