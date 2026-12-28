@@ -28,8 +28,13 @@ internal sealed class CanvasSource {
     /** An image at [href], a path that the chapter's SVG loader resolves. */
     class Image(val href: String, override val width: Double, override val height: Double) : CanvasSource()
 
-    /** Another canvas, as a group from [CanvasBitmap.copyFor], or null when it is blank. */
-    class Drawing(val content: KiteXmlNode.Element?, override val width: Double, override val height: Double) : CanvasSource()
+    /** Another canvas, as a group from [CanvasBitmap.copyFor], or null when it is blank, and whether it [isOpaque]. */
+    class Drawing(
+        val content: KiteXmlNode.Element?,
+        override val width: Double,
+        override val height: Double,
+        val isOpaque: Boolean = false,
+    ) : CanvasSource()
 }
 
 /** A `CanvasGradient`: its geometry, and its stops in the order they came (HTML, 4.12.5.1.10). */
@@ -521,8 +526,10 @@ internal class CanvasContext(val canvas: KiteXmlNode.Element, private val host: 
         if (!finite(x, y, w, h) || w == 0.0 || h == 0.0) return
         val rect = rectPath(x, y, w, h)
         // Nothing shows through an opaque rectangle over the whole canvas, so what is under it goes.
-        if (paintsOver() && coversCanvas(rect) && clipCoversCanvas()) bitmap.clear()
+        val hides = paintsOver() && coversCanvas(rect) && clipCoversCanvas()
+        if (hides) bitmap.clear()
         fill(rect, false)
+        if (hides) bitmap.isOpaque = true
     }
 
     fun strokeRect(x: Double, y: Double, w: Double, h: Double) {
@@ -547,9 +554,12 @@ internal class CanvasContext(val canvas: KiteXmlNode.Element, private val host: 
     /** Whether a fill hides all that is under it: an opaque colour, drawn as it is. */
     private fun paintsOver(): Boolean {
         val color = (state.fill as? CanvasPaint.Solid)?.color ?: return false
-        return color.a == 255 && state.alpha == 1.0 && state.composite in PAINTS_OVER && state.filter == "none" &&
-            (state.shadowColor.a == 0 || (state.shadowBlur == 0.0 && state.shadowX == 0.0 && state.shadowY == 0.0))
+        return color.a == 255 && drawsAsIs()
     }
+
+    /** Whether a drawing covers what is under it with its own colours, and nothing around it changes. */
+    private fun drawsAsIs(): Boolean = state.alpha == 1.0 && state.composite in PAINTS_OVER && state.filter == "none" &&
+        (state.shadowColor.a == 0 || (state.shadowBlur == 0.0 && state.shadowX == 0.0 && state.shadowY == 0.0))
 
     /** Whether the clip leaves the whole canvas: there is none, or each is a rectangle that holds it. */
     private fun clipCoversCanvas(): Boolean = state.clip.all { rectangleOf(it.path) != null && coversCanvas(it.path) }
@@ -632,7 +642,19 @@ internal class CanvasContext(val canvas: KiteXmlNode.Element, private val host: 
         val corners = listOf(dx to dy, dx + abs(dw0) to dy, dx to dy + abs(dh0), dx + abs(dw0) to dy + abs(dh0))
         val xs = corners.map { (x, y) -> m.transformX(x, y) }
         val ys = corners.map { (x, y) -> m.transformY(x, y) }
-        emit(g, KiteRectangle(xs.min(), ys.min(), xs.max(), ys.max()))
+        val bounds = KiteRectangle(xs.min(), ys.min(), xs.max(), ys.max())
+        val isWhole = sx >= 0 && sy >= 0 && sx + abs(sw0) <= source.width && sy + abs(sh0) <= source.height
+        val hides = isWhole && hides(bounds) && host.isOpaque(source)
+        if (hides) bitmap.clear()
+        emit(g, bounds)
+        if (hides) bitmap.isOpaque = true
+    }
+
+    /** Whether an opaque image over [bounds] covers all that the canvas shows, as the back buffer of an animation does. */
+    private fun hides(bounds: KiteRectangle): Boolean {
+        val m = state.transform
+        return drawsAsIs() && m.b == 0.0 && m.c == 0.0 && clipCoversCanvas() &&
+            bounds.left <= 0 && bounds.bottom <= 0 && bounds.right >= bitmap.width && bounds.top >= bitmap.height
     }
 
     // ---- text -----------------------------------------------------------------

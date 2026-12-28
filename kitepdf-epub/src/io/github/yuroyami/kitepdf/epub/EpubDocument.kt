@@ -51,6 +51,7 @@ import io.github.yuroyami.kitepdf.core.KiteRole
 import io.github.yuroyami.kitepdf.core.KiteReadingItem
 import io.github.yuroyami.kitepdf.core.KiteLock
 import io.github.yuroyami.kitepdf.epub.script.CanvasImages
+import io.github.yuroyami.kitepdf.epub.script.ScriptLeftovers
 import io.github.yuroyami.kitepdf.epub.script.SvgPlace
 import io.github.yuroyami.kitepdf.core.withLock
 import io.github.yuroyami.kitepdf.core.KiteMetadata
@@ -454,17 +455,25 @@ public class EpubDocument internal constructor(
     internal val scriptLeftovers get() = parsed.scriptLeftovers
 
     /**
-     * What puts the markup of [chapter], or of the frame of it that shows [frame], in the place of what its scripts
-     * made, without the canvas images of [canvases] and the blobs of [blobKey], or null for an SVG document,
-     * which keeps it. It holds the book and not this document.
+     * What a window of [chapter], or of the frame of it that shows [frame], puts in the book: its tree, the
+     * canvas images whose hrefs start with [canvases], and the blobs of [blobKey]. An SVG document keeps
+     * its tree. It holds the book and not this document.
      */
-    internal fun treeDropper(chapter: Int, frame: String?, canvases: String, blobKey: Int): (() -> Unit)? {
-        if (stage != null) return null
+    internal fun scriptWork(chapter: Int, frame: String?, canvases: String, blobKey: Int): ScriptLeftovers.Work {
         val parsed = parsed
-        return {
-            parsed.dropTree(chapter, frame)
-            parsed.canvasImages.retainOnly(canvases, emptySet())
-            parsed.blobs.unpin(blobKey)
+        val isStage = stage != null
+        return object : ScriptLeftovers.Work {
+            override val chapter: Int get() = chapter
+            override val canDrop: Boolean get() = !isStage
+            override fun drop() {
+                parsed.dropTree(chapter, frame)
+                parsed.blobs.unpin(blobKey)
+            }
+            override fun free() {
+                parsed.canvasImages.retainOnly(canvases, emptySet())
+                // The blobs of a chapter go by its number, so those of the next tree took their place.
+                if (frame != null) parsed.blobs.unpin(blobKey)
+            }
         }
     }
 
@@ -1459,6 +1468,7 @@ public class EpubDocument internal constructor(
         tableLock.withLock {
             if (chapters.isEmpty()) keptBy.remove(owner) else keptBy[owner] = chapters.toSet()
             kept = keptBy.values.flatMapTo(HashSet()) { it }
+            parsed.scriptLeftovers.keep(owner, chapters.toSet())
             trimToBudget()
         }
     }

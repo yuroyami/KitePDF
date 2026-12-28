@@ -1455,7 +1455,27 @@ public class KiteDocViewState(
             val changes = book.chapterRevision
             if (changes == chapterRevision) return@collect
             chapterRevision = changes
+            layLostChaptersOut()
             publishNow()
+        }
+    }
+
+    /**
+     * Lays out again each chapter with pages in the strip whose layout went, as when the scripts of
+     * the book needed the memory of a chapter that the reader left. Its pages stay until then, where
+     * a placeholder in their place would move the page numbers. While [loadChapters] runs, the
+     * placeholders are its own to fill.
+     */
+    private suspend fun layLostChaptersOut() {
+        val tried = HashSet<Int>()
+        while (true) {
+            val lost = items.firstOrNull {
+                val chapter = it.anchor.chapter
+                (it is DocItem.Page || loaderDone) && chapter !in tried && !document.isChapterReady(chapter)
+            } ?: return
+            tried += lost.anchor.chapter
+            prepareChapterGuarded(lost.anchor.chapter)
+            backOnComposeThread()
         }
     }
 

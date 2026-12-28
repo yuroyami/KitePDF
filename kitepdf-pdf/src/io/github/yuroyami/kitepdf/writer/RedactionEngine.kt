@@ -90,6 +90,12 @@ internal class RedactionEngine(
     /** With [ofLines], the places in the list of the regions that met a run, for the caller to see which did not. */
     var linesMet: MutableSet<Int> = HashSet()
 
+    /** The boxes of the lines of the runs that earlier redactions took out of this stream, in its own space. */
+    var removedBefore: List<KiteRectangle> = emptyList()
+
+    /** The same for this redaction. */
+    val removedLines = ArrayList<KiteRectangle>()
+
     /** An image XObject 'Do' invocation was dropped (intersected a region). */
     val droppedImageNames = LinkedHashSet<String>()
 
@@ -283,6 +289,7 @@ internal class RedactionEngine(
     private class MarkedSequence(val removalsAtStart: Int, val outputStart: Int)
 
     fun run(ops: List<Operation>): List<Operation> {
+        noteRemovedBefore()
         val out = ArrayList<Operation>(ops.size)
         val marked = ArrayList<MarkedSequence>()
         for (op in ops) {
@@ -749,18 +756,22 @@ internal class RedactionEngine(
         val m = gs.ctm.concat(t.textMatrix).concat(KiteMatrix.translation(0.0, t.rise))
         var penY = 0.0
         var hit = false
+        val lines = ArrayList<KiteRectangle>()
         var i = 0
         font.forEachGlyphAdvance(bytes) { width, isWordSpace ->
             val v = metrics.getOrNull(i++) ?: return@forEachGlyphAdvance
             // A column has its neighbours to the left and the right.
-            val inset = if (ofLines) width * size * hScale / 3 else 0.0
+            val third = width * size * hScale / 3
+            val inset = if (ofLines) third else 0.0
             val x = -v.originX * kotlin.math.abs(size)
             val y = penY - v.originY * size
             if ((!hit || ofLines) && rectangles.isNotEmpty()) {
                 hit = hit or boxIntersects(m, x0 = x + inset, y0 = y - 0.35 * t.fontSize, x1 = x + width * size * hScale - inset, y1 = y + t.fontSize, ofText = true)
             }
+            lines += boxOf(m, x + third, y - 0.35 * t.fontSize, x + 2 * third, y + t.fontSize)
             penY += v.displacement * size + t.charSpacing + (if (isWordSpace) t.wordSpacing else 0.0)
         }
+        if (hit) removedLines += lines
         return Shown(penY, vertical = true, hit = hit)
     }
 
@@ -838,10 +849,12 @@ internal class RedactionEngine(
         val pad = strokePadInTextSpace()
         // The rise is in text space too, under the text matrix (9.3.7).
         val m = gs.ctm.concat(gs.text.textMatrix).concat(KiteMatrix.translation(0.0, gs.text.rise))
-        if (ofLines) {
-            return boxIntersects(m, x0 = minOf(0.0, advance), y0 = fs * (0.4 / 3), x1 = maxOf(0.0, advance), y1 = fs * (1.4 / 3), ofText = true)
-        }
-        return boxIntersects(m, x0 = minOf(0.0, advance) - pad, y0 = -descent - pad, x1 = maxOf(0.0, advance) + pad, y1 = ascent + pad)
+        val x0 = minOf(0.0, advance)
+        val x1 = maxOf(0.0, advance)
+        val hit = if (ofLines) boxIntersects(m, x0, y0 = fs * (0.4 / 3), x1 = x1, y1 = fs * (1.4 / 3), ofText = true)
+        else boxIntersects(m, x0 = x0 - pad, y0 = -descent - pad, x1 = x1 + pad, y1 = ascent + pad)
+        if (hit) removedLines += boxOf(m, x0, fs * (0.4 / 3), x1, fs * (1.4 / 3))
+        return hit
     }
 
     /**
@@ -991,23 +1004,35 @@ internal class RedactionEngine(
 
     /** Map the box [x0,y0,x1,y1] through [m] and test its AABB against every rect. */
     private fun boxIntersects(m: KiteMatrix, x0: Double, y0: Double, x1: Double, y1: Double, ofText: Boolean = false): Boolean {
-        val corners = listOf(
-            m.transformPoint(x0, y0), m.transformPoint(x1, y0),
-            m.transformPoint(x0, y1), m.transformPoint(x1, y1),
-        )
-        val minX = corners.minOf { it.first }
-        val maxX = corners.maxOf { it.first }
-        val minY = corners.minOf { it.second }
-        val maxY = corners.maxOf { it.second }
+        val box = boxOf(m, x0, y0, x1, y1)
         var met = false
         for ((i, r) in rectangles.withIndex()) {
-            if (minX < r.right && maxX > r.left && minY < r.top && maxY > r.bottom) {
+            if (overlap(box, r)) {
                 if (!ofLines) return true
                 met = true
                 if (ofText) linesMet.add(i)
             }
         }
         return met
+    }
+
+    private fun overlap(a: KiteRectangle, b: KiteRectangle) = a.left < b.right && a.right > b.left && a.bottom < b.top && a.top > b.bottom
+
+    /** The upright box around [x0,y0,x1,y1] mapped through [m]. */
+    private fun boxOf(m: KiteMatrix, x0: Double, y0: Double, x1: Double, y1: Double): KiteRectangle {
+        val corners = listOf(m.transformPoint(x0, y0), m.transformPoint(x1, y0), m.transformPoint(x0, y1), m.transformPoint(x1, y1))
+        return KiteRectangle(corners.minOf { it.first }, corners.minOf { it.second }, corners.maxOf { it.first }, corners.maxOf { it.second })
+    }
+
+    /**
+     * Notes the regions of [ofLines] whose line an earlier redaction took out, so that they count as met.
+     * The thin box of turned text says too little of where its line was, so it never counts.
+     */
+    private fun noteRemovedBefore() {
+        if (!ofLines) return
+        for ((i, r) in rectangles.withIndex()) {
+            if (minOf(r.width, r.height) >= THIN && removedBefore.any { overlap(it, r) }) linesMet.add(i)
+        }
     }
 
     /* ─── Operand helpers ────────────────────────────────────────────────── */
@@ -1044,3 +1069,6 @@ internal const val DEFAULT_BAND_TOP = 1.0
 
 /** The text render modes that stroke the glyph outlines (ISO 32000-1, 9.3.6, Table 106). */
 private val STROKING_RENDER_MODES = setOf(1, 2, 5, 6)
+
+/** A box of a line thinner than this, in points, does not show which line it is of. */
+private const val THIN = 0.5

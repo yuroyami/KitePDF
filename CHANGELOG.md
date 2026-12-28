@@ -12,8 +12,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `PdfEditor.redactHits` redacts what a search found. `PdfPage.displayToPage` and `pageToDisplay` convert a rectangle
   between display space, which a search hit counts in, and the user space of the page, which the editor counts in.
 - `EpubScriptPolicy.documentMemoryLimitBytes` limits what the scripts of a book hold on the heap of the app, 96 MiB by
-  default. A chapter that closed long ago then shows its own markup again, until it opens. A script that asks for more
-  gets a `QuotaExceededError`.
+  default. A chapter that closed long ago and is not on screen then shows its own markup again, until it opens. A script
+  that asks for more gets a `QuotaExceededError`.
 - `KiteLinkAction.fromScript` and `KiteScriptHandler.onNavigationRequest` tell an address that a script opens on its own
   from one that the reader tapped.
 - `EpubSettings.remoteResourcesFromScripts` lets the scripts of a book load from any address.

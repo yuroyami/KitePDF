@@ -128,6 +128,23 @@ class DocumentMemoryTest {
         }
     }
 
+    /** A chapter on screen keeps what its scripts made, until the viewer goes on to another. */
+    @Test
+    fun a_chapter_on_screen_makes_no_room(): TestResult = scriptTest {
+        val book = chapters(12, "for (var i = 0; i < 13; i++) document.body.appendChild(document.createElement('p')).setAttribute('title', 'x'.repeat(100000)); document.body.appendChild(document.createTextNode('made'));")
+        val viewer = Any()
+        EpubScriptRunner(book, small).use { runner ->
+            for (chapter in 0 until 12) {
+                if (chapter == 1) book.keepChapters(viewer, setOf(0))
+                if (chapter == 6) book.keepChapters(viewer, setOf(5))
+                runner.chapterOpened(chapter)
+                assertEquals(chapter < 6, "made" in book.chapterText(0), "chapter 0 at $chapter")
+                if (chapter >= 6) assertTrue("made" in book.chapterText(5), "chapter 5 at $chapter")
+            }
+            assertEquals(emptyList(), runner.failures.map { it.message })
+        }
+    }
+
     /** What a closed chapter still shows of its blobs counts, and goes with the chapter. */
     @Test
     fun the_blobs_of_the_chapters_before_make_room_too(): TestResult = scriptTest {

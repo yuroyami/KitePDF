@@ -463,7 +463,9 @@ internal fun PdfEditor.redactFormXObject(
         engine.imagePixels = redactionImages == RedactImages.Pixels
         engine.ofLines = redactionOfLines
         engine.linesMet = redactionLinesMet
+        engine.removedBefore = removedLines[formRef.objectNumber].orEmpty()
         val filtered = engine.run(ops)
+        removedLines[target.objectNumber] = engine.removedBefore + engine.removedLines
         noteDropped(formResources, engine.droppedImageNames)
         stripStructureText(stream.dict, engine.lostMcids)
 

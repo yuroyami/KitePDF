@@ -321,8 +321,11 @@ internal class ParsedEpub(
      * picture that its script loads late.
      */
     private fun document(text: String, out: MutableSet<String>, add: (value: String?, sheet: Boolean) -> Unit) {
+        // Without one of these there is no such address, except in a style sheet that the head links.
+        val named = listOf("https:", "data:", "&#", "&colon;").any { text.contains(it, ignoreCase = true) }
+        if (!named && !text.contains("stylesheet", ignoreCase = true)) return
         var style = false
-        for (token in KiteXml.tokenize(text)) when (token) {
+        for (token in KiteXml.tokenize(if (named) text else text.substringBefore("<body"))) when (token) {
             is KiteXmlToken.Open -> {
                 val name = token.name.substringAfterLast(':').lowercase()
                 style = name == "style" && !token.selfClose

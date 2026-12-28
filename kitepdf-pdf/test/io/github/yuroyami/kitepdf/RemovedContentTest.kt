@@ -342,6 +342,27 @@ class RemovedContentTest {
         }
     }
 
+    /** A search for each of several words takes the line of the words, however many calls it needs, and none around it. */
+    @Test
+    fun a_second_word_of_a_line_takes_no_line_around_it() {
+        val fonts = "/Font << /F1 << /Type /Font /Subtype /Type1 /BaseFont /Helvetica >> >>"
+        for (leading in listOf("11", "12", "13", "13.8")) for (inForm in listOf(false, true)) {
+            val text = "BT /F1 12 Tf $leading TL 72 700 Td (Line above it) Tj T* (Name John Doe) Tj T* (Line below it) Tj ET"
+            val file = TestPdf.onePage(
+                if (inForm) "/Fm Do" else text,
+                resources = if (inForm) "$fonts /XObject << /Fm 5 0 R >>" else fonts,
+                mediaBox = "0 0 612 792",
+                extra = if (inForm) listOf(TestPdf.stream(text, "/Type /XObject /Subtype /Form /BBox [0 0 612 792] /Resources << $fonts >>")) else emptyList(),
+            )
+            val out = edited(file) { doc ->
+                for (word in listOf("John", "Doe", "Name")) redactHits(doc.pages[0], doc.pages[0].textContent().search(word))
+            }
+            val left = PdfDocument.open(out).pages[0].extractText()
+            assertTrue("above" in left && "below" in left, "leading $leading, in a form $inForm: $left")
+            assertFalse("John" in left || "Doe" in left, "leading $leading, in a form $inForm: $left")
+        }
+    }
+
     /** Text at any angle, skewed, mirrored, raised, in a form, and with a negative size: a hit never stays. */
     @Test
     fun a_hit_goes_however_its_line_is_placed() {
@@ -352,9 +373,9 @@ class RemovedContentTest {
         val fonts = "/Font << /F1 << /Type /Font /Subtype /Type1 /BaseFont /Helvetica >> /F2 $down >>"
         fun n(v: Double) = (kotlin.math.round(v * 10000) / 10000).toString()
         var found = 0
-        // The last one is mirrored text turned by a quarter, whose box has no thickness.
-        repeat(1500) { k ->
-            val fixed = k == 1499
+        // The last ones are mirrored text turned by a quarter, whose box has no thickness, with lines closer and closer.
+        repeat(1520) { k ->
+            val fixed = k >= 1499
             val angle = if (fixed) 90.0 else if (r.nextInt(3) == 0) r.nextInt(4) * 90.0 else r.nextDouble() * 360
             val c = kotlin.math.cos(angle * kotlin.math.PI / 180); val s = kotlin.math.sin(angle * kotlin.math.PI / 180)
             val skew = if (!fixed && r.nextInt(3) == 0) (r.nextDouble() - .5) * 4 else 0.0
@@ -363,7 +384,7 @@ class RemovedContentTest {
             val matrix = listOf(c * sx, s * sx, (c * skew - s) * sy, (s * skew + c) * sy).joinToString(" ", transform = ::n)
             val vertical = !fixed && r.nextInt(5) == 0
             val size = if (fixed) 12 else (4 + r.nextInt(20)) * if (r.nextInt(5) == 0) -1 else 1
-            val lead = n(abs(size) * if (fixed) 2.03 else 1.1 + r.nextDouble())
+            val lead = n(abs(size) * if (fixed) 2.03 - (k - 1499) * 0.09 else 1.1 + r.nextDouble())
             val step = if (vertical) "-$lead 0 Td" else "0 -$lead Td"
             fun str(t: String) = if (vertical) t.map { it.code.toString(16).padStart(4, '0') }.joinToString("", "<", ">") else "($t)"
             val rise = if (!fixed && r.nextInt(4) == 0) r.nextInt(12) - 6 else 0
@@ -378,6 +399,8 @@ class RemovedContentTest {
             val out = edited(file) { doc ->
                 val hits = doc.pages[0].textContent().search("SECRET")
                 found += hits.size
+                // What went before of the lines next to it takes nothing from a hit.
+                if (fixed || k % 2 == 0) for (word in listOf("above", "below")) redactHits(doc.pages[0], doc.pages[0].textContent().search(word))
                 redactHits(doc.pages[0], hits)
                 if (hits.isEmpty()) redactRegion(doc.pages[0], KiteRectangle(-9000.0, -9000.0, 9000.0, 9000.0))
             }

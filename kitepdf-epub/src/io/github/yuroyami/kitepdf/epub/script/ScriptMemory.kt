@@ -6,55 +6,108 @@ import io.github.yuroyami.kitepdf.core.withLock
 /**
  * What the windows of a book that closed left in it, in bytes: the changed chapters stay for as long
  * as the book does, or until live windows need the room. Every session over the book counts them.
+ *
+ * It also knows whose tree the book shows for each document, so that the canvas images and the blobs
+ * of a window go once nothing shows them: when its tree goes, or when it closes after another
+ * window's tree took the place of its own.
  */
 internal class ScriptLeftovers {
-    private class Left(val bytes: Long, val drop: (() -> Unit)?)
+
+    /** What one window put in the book beside its engine. It holds no part of the window itself. */
+    interface Work {
+        val chapter: Int
+
+        /** Whether the markup of the document can show again in place of the tree. */
+        val canDrop: Boolean
+
+        /** Puts the markup of the document in place of the tree. */
+        fun drop()
+
+        /** Lets go the canvas images and the blobs that only the tree named. */
+        fun free()
+    }
+
+    /** The tree that a document shows, and with [counts] the [bytes] that its closed window left. */
+    private class Shown(val work: Work, var bytes: Long = 0, var counts: Boolean = false)
 
     private val lock = KiteLock()
 
-    /** By the name of each window's document, the one that closed first first. */
-    private val left = LinkedHashMap<String, Left>()
+    /** By the name of each document, the one whose window closed first first. */
+    private val shown = LinkedHashMap<String, Shown>()
 
-    /** How many windows each document has open, over all sessions. */
-    private val live = HashMap<String, Int>()
+    /** The open windows of each document, over all sessions. */
+    private val open = HashMap<String, List<Work>>()
 
-    val sum: Long get() = lock.withLock { left.values.sumOf { it.bytes } }
+    /** The chapters that each viewer keeps on screen. */
+    private val kept = HashMap<Any, Set<Int>>()
 
-    /** Notes that the window of [document] closed and left [bytes], which [drop] lets go, unless it is null. */
-    fun leave(document: String, bytes: Long, drop: (() -> Unit)?) = lock.withLock {
-        live[document] = (live[document] ?: 1) - 1
-        left.remove(document)
-        if (bytes > 0) left[document] = Left(bytes, drop)
+    val sum: Long get() = lock.withLock { shown.values.sumOf { if (it.counts) it.bytes else 0L } }
+
+    /** Never drops the tree of one of [chapters], which [viewer] shows now. */
+    fun keep(viewer: Any, chapters: Set<Int>) = lock.withLock {
+        if (chapters.isEmpty()) kept.remove(viewer) else kept[viewer] = chapters
+        Unit
     }
 
-    /** Forgets what the last window of [document] left, whose tree a new window makes again. */
-    fun reopen(document: String) = lock.withLock {
-        live[document] = (live[document] ?: 0) + 1
-        left.remove(document)
-        Unit
+    /** Notes a new window of [document], which counts for itself what the last one left. */
+    fun open(document: String, work: Work) = lock.withLock {
+        open[document] = open[document].orEmpty() + work
+        shown[document]?.counts = false
+    }
+
+    /** Notes that the book shows the tree of [work] for [document] now. */
+    fun landed(document: String, work: Work) {
+        val before = lock.withLock {
+            val last = shown[document]?.work
+            if (last === work) return
+            shown[document] = Shown(work)
+            last?.takeIf { it !in open[document].orEmpty() }
+        }
+        before?.free()
+    }
+
+    /** Notes that the window of [document] closed and left [bytes] with its [work]. */
+    fun leave(document: String, work: Work, bytes: Long) {
+        val isGone = lock.withLock {
+            val others = open[document].orEmpty() - work
+            if (others.isEmpty()) open.remove(document) else open[document] = others
+            val now = shown[document]
+            if (now?.work === work) {
+                shown.remove(document)
+                shown[document] = Shown(work, bytes, counts = true)
+            } else if (now != null && now.work !in others) {
+                now.counts = true
+            }
+            now?.work !== work
+        }
+        if (isGone) work.free()
     }
 
     /**
      * Lets go what closed windows left, the first to close first, until [bytes] are free, and answers
      * whether anything went. Such a chapter shows its own markup until it opens again, as a chapter
-     * that a reading system unloads does.
+     * that a reading system unloads does. A chapter on screen stays.
      */
     fun release(bytes: Long): Boolean {
-        val drops = lock.withLock {
-            val out = ArrayList<() -> Unit>()
+        val gone = lock.withLock {
+            val onScreen = kept.values.flatMapTo(HashSet()) { it }
+            val out = ArrayList<Work>()
             var free = 0L
-            val all = left.entries.iterator()
+            val all = shown.entries.iterator()
             while (free < bytes && all.hasNext()) {
                 val (document, it) = all.next()
-                if (it.drop == null || (live[document] ?: 0) > 0) continue
+                if (!it.counts || it.bytes <= 0 || !it.work.canDrop || it.work.chapter in onScreen || document in open) continue
                 free += it.bytes
-                out += it.drop
+                out += it.work
                 all.remove()
             }
             out
         }
-        for (drop in drops) drop()
-        return drops.isNotEmpty()
+        for (work in gone) {
+            work.drop()
+            work.free()
+        }
+        return gone.isNotEmpty()
     }
 }
 
@@ -90,8 +143,15 @@ internal class ScriptMemory(val limit: Long, private val leftovers: ScriptLeftov
     var isFull: Boolean = false
         private set
 
-    /** Whether the live windows hold more than half of what the scripts may. */
-    val isCrowded: Boolean get() = limit > 0 && windows.sumOf(::made) > limit / 2
+    /** Whether the live windows hold more than half of what the scripts may, once they let go what can be made again. */
+    fun isCrowded(): Boolean {
+        fun crowded() = limit > 0 && windows.sumOf(::made) > limit / 2
+        for (caches in listOf(false, true)) {
+            if (!crowded()) return false
+            windows.forEach { it.first.trim(caches) }
+        }
+        return crowded()
+    }
 
     /** Counts [window] from now on, without what it holds already, which is the book's own. */
     fun open(window: Window) {

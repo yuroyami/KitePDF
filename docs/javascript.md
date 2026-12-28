@@ -284,7 +284,7 @@ The `suspend` event methods, such as `runAction`, `keystroke`, `pumpTimers` and 
 
 Each engine may allocate at most `memoryLimitBytes` of its policy, `PdfScriptPolicy` or `EpubScriptPolicy`: 64 MiB by default, and 512 MiB under `PdfScriptPolicy.LONG_RUNNING` for a compiled program's heap. Past it the allocation fails and the script gets an error. A book has an engine for each live chapter and each scripted frame, at most eight chapters at a time, so its scripts hold about eight times the limit at most. The memory is native, so a JVM or Android heap limit does not count it.
 
-What the scripts of a book write is not in the engine but on the heap of the app: elements, text, attributes, canvas drawings, blobs and messages. `EpubScriptPolicy.documentMemoryLimitBytes` limits it to about 96 MiB for the whole book. When a live chapter needs the room, a chapter that closed long ago shows its own markup again, and its scripts run once more when it opens. Past the limit, a call that writes throws a `QuotaExceededError` in the script, and `failures` says so. A script that removes what it made can go on.
+What the scripts of a book write is not in the engine but on the heap of the app: elements, text, attributes, canvas drawings, blobs and messages. `EpubScriptPolicy.documentMemoryLimitBytes` limits it to about 96 MiB for the whole book. When a live chapter needs the room, a chapter that closed long ago and is not on screen shows its own markup again, and its scripts run once more when it opens. Past the limit, a call that writes throws a `QuotaExceededError` in the script, and `failures` says so. A script that removes what it made can go on.
 
 `PdfFormState` can be read and written from two threads, because the scripts write it and the viewer reads it.
 

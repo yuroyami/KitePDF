@@ -119,6 +119,36 @@ class CanvasDepthTest {
         assertEquals(listOf("0,0,255,255"), run(script))
     }
 
+    /** The back buffer of an animation replaces the frame before, and one with a clear pixel does not. */
+    @Test
+    fun a_canvas_drawn_over_another_hides_it_only_where_it_is_opaque(): TestResult = scriptTest {
+        val script = """
+            var b = document.createElement('canvas'), y = b.getContext('2d'); b.width = b.height = 60;
+            function under(fill) { x.reset(); x.fillStyle = '#0000ff'; x.fillRect(0, 0, 60, 60); y.reset(); if (fill) { y.fillStyle = '#ff0000'; y.fillRect(0, 0, 60, 60); } }
+            function show(name, a) { x.drawImage.apply(x, [b].concat(a || [0, 0])); log(name + ' ' + at(5, 5) + ' ' + at(50, 50)); }
+            under(true); show('opaque'); under(false); show('blank');
+            under(true); y.clearRect(0, 0, 10, 10); show('cleared');
+            under(true); y.globalCompositeOperation = 'destination-out'; y.fillRect(0, 0, 10, 10); show('erased');
+            under(true); y.globalCompositeOperation = 'source-in'; y.fillStyle = '#00ff00'; y.fillRect(0, 0, 10, 10); show('source-in');
+            under(true); y.putImageData(y.createImageData(10, 10), 0, 0); show('put');
+            under(true); b.width = 60; show('sized');
+            under(true); show('half', [0, 0, 30, 60]);
+            under(true); show('wide source', [-20, -20, 100, 100, 0, 0, 60, 60]);
+            under(true); x.globalAlpha = 0.5; show('alpha');
+            under(true); x.beginPath(); x.rect(0, 0, 30, 30); x.clip(); show('clip');
+            under(true); x.translate(20, 20); show('moved');
+        """.trimIndent()
+        val blue = "0,0,255,255"
+        val red = "255,0,0,255"
+        assertEquals(
+            listOf(
+                "opaque $red $red", "blank $blue $blue", "cleared $blue $red", "erased $blue $red", "source-in 0,255,0,255 $blue", "put $blue $red",
+                "sized $blue $blue", "half $red $blue", "wide source $blue $blue", "alpha 128,0,128,255 128,0,128,255", "clip $red $blue", "moved $blue $red",
+            ),
+            run(script).map { it.replace(Regex("127|126"), "128") },
+        )
+    }
+
     private val many = "for (var i = 0; i < 4500; i++) { x.fillStyle = 'rgb(' + i % 256 + ',9,9)'; x.fillRect(i % 200, 60 + i % 90, 3, 3); }"
 
     /** What the page draws for a canvas that [script] draws on: the calls, and the failures. */
@@ -141,7 +171,9 @@ class CanvasDepthTest {
             "in a clip" to "x.beginPath(); x.rect(0, 0, 190, 140); x.clip(); $label $many $last",
             "a sprite" to "var s = document.createElement('canvas'), page = x; s.width = 200; s.height = 150; x = s.getContext('2d'); " +
                 "$label ${many.replace("4500", "1100")} $last page.drawImage(s, 0, 0);",
-        )
+        ) + listOf("lighter", "xor", "source-atop", "destination-atop", "destination-in").associateWith { op ->
+            "$label x.globalCompositeOperation = '$op'; x.fillStyle = '#030'; x.fillRect(0, 0, 200, 150); x.globalCompositeOperation = 'source-over'; $many $last"
+        }
         for ((name, script) in scripts) {
             val (calls, failures) = shown(script)
             val said = calls.filterIsInstance<RecordingCanvas.Call.Glyphs>().joinToString(" ") { it.text }

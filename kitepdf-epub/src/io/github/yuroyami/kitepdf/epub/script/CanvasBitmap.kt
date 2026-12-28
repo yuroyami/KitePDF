@@ -109,6 +109,9 @@ internal class CanvasBitmap(var width: Int, var height: Int, private val clipIma
     /** Whether the images in the content have more pixels than [count] images the size of this canvas. */
     fun holdsImages(count: Int): Boolean = pictured > count * (width.toLong() * height / WEIGHT_PIXELS)
 
+    /** Whether no pixel lets the page through, as after an opaque fill of all of it. False when that is not known. */
+    var isOpaque: Boolean = false
+
     val isBlank: Boolean get() = chunks.isEmpty() && late == null
 
     /** A fresh id inside this canvas. */
@@ -148,6 +151,7 @@ internal class CanvasBitmap(var width: Int, var height: Int, private val clipIma
         depth = 0
         late = null
         isPixels = false
+        isOpaque = false
         blends = false
         drawn = 0
         defined = 0
@@ -173,8 +177,15 @@ internal class CanvasBitmap(var width: Int, var height: Int, private val clipIma
         openClip = null
         // An image must weigh much less than what it replaces.
         val least = maxOf(MIN_RUN_WEIGHT, 2 * (width.toLong() * height / WEIGHT_PIXELS))
+        val byId = defs.associateBy { it.attrs["id"] }
+        val ownPlaces = HashMap<String, Boolean>()
         fun hasOwnPlace(el: KiteXmlNode.Element): Boolean = el.tag == "text" || "mix-blend-mode" in el.attrs["style"].orEmpty() ||
-            el.children.any { it is KiteXmlNode.Element && hasOwnPlace(it) }
+            el.children.any { it is KiteXmlNode.Element && hasOwnPlace(it) } ||
+            // A composite operation moves what it works on into the definitions.
+            el.attrs.any { (name, value) ->
+                val id = referenceIn(name, value)
+                id != null && (ownPlaces[id] ?: (byId[id]?.let(::hasOwnPlace) == true).also { ownPlaces[id] = it })
+            }
         fun thinned(items: List<KiteXmlNode>): List<KiteXmlNode> {
             val out = ArrayList<KiteXmlNode>()
             val run = ArrayList<KiteXmlNode.Element>()
@@ -341,6 +352,7 @@ internal class CanvasBitmap(var width: Int, var height: Int, private val clipIma
      * a mask of white with it on top keeps the rest (`destination-out`, `clearRect`).
      */
     fun erase(silhouette: KiteXmlNode.Element, clip: List<CanvasClip>) {
+        isOpaque = false
         settle()
         if (chunks.isEmpty()) return
         val eraser = wrapClip(silhouette, clip)
@@ -360,6 +372,7 @@ internal class CanvasBitmap(var width: Int, var height: Int, private val clipIma
      * when the canvas is blank, and answers the new content.
      */
     fun recompose(compose: (KiteXmlNode.Element?) -> KiteXmlNode.Element?) {
+        isOpaque = false
         val all = fold()
         chunks = ArrayList()
         erasers = ArrayList()

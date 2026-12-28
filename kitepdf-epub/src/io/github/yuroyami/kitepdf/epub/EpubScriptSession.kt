@@ -158,9 +158,6 @@ public class EpubScriptSession(
     /** The chapters whose scripts run, the one used least recently first. */
     private val chapters = LinkedHashMap<Int, ChapterWindows>()
 
-    /** The key of the next frame's window in the book's blob URL store, below every chapter's (#528). */
-    private var nextFrameKey = -1
-
     /** The id of the next window that a script can name, and of the next pair of route ends (#613). */
     private var nextWindowId = 1
     private var nextEnd = 2
@@ -410,7 +407,7 @@ public class EpubScriptSession(
         // Room first: an engine that cannot share its thread opens only once the other has closed.
         // The same when those open hold so much that another one could not write.
         var dropped = false
-        while (chapters.size >= liveChapters || (chapters.isNotEmpty() && memory.isCrowded)) {
+        while (chapters.size >= liveChapters || (chapters.isNotEmpty() && memory.isCrowded())) {
             val eldest = chapters.keys.first()
             chapters.remove(eldest)?.let { if (it.timers > 0) dropped = true; it.close() }
         }
@@ -570,7 +567,7 @@ public class EpubScriptSession(
         val dir: String = frame?.substringBeforeLast('/', "") ?: document.chapterDir(chapter)
 
         /** Who owns the blob URLs this window's scripts make: the chapter, or a key of the frame's own. */
-        val blobKey: Int = if (frame == null) chapter else nextFrameKey--
+        val blobKey: Int = if (frame == null) chapter else document.blobUrls.frameKey()
 
         /** Null when it would not open, so nothing runs here. */
         private val opened: KiteScriptEngine? = try {
@@ -795,6 +792,11 @@ public class EpubScriptSession(
         )
 
         private var toldOfText = false
+
+        /** What this window puts in the book, which outlives it. */
+        private val work = document.scriptWork(chapter, frame, canvases.owner, blobKey)
+
+        private fun landed() = document.scriptLeftovers.landed("$chapter/$path", work)
 
         /** Asks for [bytes] more for the scripts, and tells of the limit when they may not have them. */
         private fun take(bytes: Long): Boolean {
@@ -1047,6 +1049,7 @@ public class EpubScriptSession(
             if (tree != null) {
                 try {
                     if (frame == null) document.replaceChapterTree(chapter, tree) else document.replaceFrameTree(chapter, frame, tree)
+                    landed()
                 } catch (failure: IllegalStateException) {
                     // The tree before it stays laid out (#955).
                     recordFailure(KiteScriptException("chapter $chapter, layout: ${failure.message}", failure))
@@ -1083,6 +1086,7 @@ public class EpubScriptSession(
             val tree = snapshot()
             if (frame == null) document.replaceChapterTree(chapter, tree, announce = false)
             else document.replaceFrameTree(chapter, frame, tree, announce = false)
+            landed()
             measured = tree
         }
 
@@ -1094,7 +1098,7 @@ public class EpubScriptSession(
             runCatching { opened?.close() }
             document.blobUrls.closeChapter(blobKey)
             canvases.release()
-            memory.close(held)?.let { document.scriptLeftovers.leave("$chapter/$path", it, document.treeDropper(chapter, frame, canvases.owner, blobKey)) }
+            memory.close(held)?.let { document.scriptLeftovers.leave("$chapter/$path", work, it) }
         }
 
         /** Runs the document's scripts, then [beforeLoad], then the load event. */
@@ -1119,7 +1123,7 @@ public class EpubScriptSession(
                 commit()
                 return
             }
-            document.scriptLeftovers.reopen("$chapter/$path")
+            document.scriptLeftovers.open("$chapter/$path", work)
             memory.open(held)
             // Scripts run here, so `noscript` content does not show, as in a browser that runs them.
             for (noscript in elementsIn(dom.root, "noscript")) dom.remove(null, noscript)

@@ -2041,7 +2041,9 @@ public class PdfEditor internal constructor(
         engine.imagePixels = images == RedactImages.Pixels
         engine.ofLines = ofLines
         engine.linesMet = redactionLinesMet
+        engine.removedBefore = removedLines[ref.objectNumber].orEmpty()
         val filtered = engine.run(ops)
+        removedLines[ref.objectNumber] = engine.removedBefore + engine.removedLines
         noteDropped(pageResources, engine.droppedImageNames)
         // Recurse into every intersecting form XObject first: it decides which `Do`
         // operands point at a redacted clone and which leave the stream altogether,
@@ -2145,7 +2147,7 @@ public class PdfEditor internal constructor(
         val earlier = redactedRegionsByPage[ref.objectNumber]?.toList().orEmpty()
         redactRegions(ref, boxes, images, ofLines = true)
         // A box that met no line, as the box of turned text without a thickness can, takes all that it touches,
-        // unless an earlier call took its line already.
+        // unless an earlier call covered it or took its line already.
         val unmet = boxes.filterIndexed { i, box ->
             i !in redactionLinesMet && earlier.none { it.left <= box.left && it.right >= box.right && it.bottom <= box.bottom && it.top >= box.top }
         }
@@ -2157,6 +2159,9 @@ public class PdfEditor internal constructor(
 
     /** [RedactionEngine.linesMet] of the redaction now running, over the page and its forms. */
     internal val redactionLinesMet = HashSet<Int>()
+
+    /** [RedactionEngine.removedBefore] of each page and form, by object number. */
+    internal val removedLines = HashMap<Long, List<KiteRectangle>>()
 
     /** The page that the redaction now running works on, by object number. */
     internal var redactionPage = 0L

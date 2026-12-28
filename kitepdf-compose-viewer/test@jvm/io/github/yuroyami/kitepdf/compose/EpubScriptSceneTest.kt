@@ -650,4 +650,45 @@ class EpubScriptSceneTest {
             assertEquals(assertNotNull(doc.locate(late)).hits.map { it.location to it.quads }, marks("late"))
         }
     }
+
+    /**
+     * The pages of every chapter stay in the view while the scripts of later chapters take the memory
+     * of those the reader left, and the chapter on screen keeps what its scripts made.
+     */
+    @Test
+    fun chapters_that_make_room_keep_their_pages_in_the_view() {
+        val words = (0 until 60).joinToString("") { "<p>Paragraph $it of the chapter, with some words in it.</p>" }
+        fun chapter(i: Int) = """<?xml version="1.0"?><html xmlns="http://www.w3.org/1999/xhtml"><body><h1 id="h">Own $i</h1>$words
+            <script>document.getElementById('h').textContent = 'Made $i'; document.body.setAttribute('title', new Array(200001).join('x'));</script></body></html>"""
+        for (layout in listOf(KiteDocLayout.Default, KiteDocLayout.Paged())) {
+            val doc = book(
+                fixed = false,
+                items = (0 until 5).map { "c$it.xhtml" to "application/xhtml+xml" },
+                files = (0 until 5).associate { "c$it.xhtml" to chapter(it) },
+                settings = EpubSettings(pageWidth = 300.0, pageHeight = 400.0, margin = 20.0),
+            )
+            val scripts = EpubScriptRunner(doc, io.github.yuroyami.kitepdf.javascript.EpubScriptPolicy(documentMemoryLimitBytes = 1_500_000)).also { runners += it }
+            lateinit var state: KiteDocViewState
+            val (scene, driver) = drivenScene(300, 400, true) {
+                state = rememberKiteDocViewState(doc)
+                KiteDocView(state = state, modifier = Modifier.fillMaxSize(), layout = layout, epubScripts = scripts)
+            }
+            scene.use {
+                fun heading(chapter: Int) = doc.page(KiteLocation(chapter, 0)).textContent().plainText
+                driver.pumpUntilState { state.isComplete && "Made 0" in heading(0) }
+                driver.pumpFrames(5)
+                val count = state.itemCount
+                assertTrue(count > 15, "$layout: $count pages")
+                val seen = ArrayList<Int>()
+                for (chapter in listOf(1, 2, 3, 4, 3, 2, 1, 0)) {
+                    driver.runOnUi { state.scrollTo(KiteLocation(chapter, 0)) }
+                    driver.pumpUntilState { seen += state.itemCount; state.currentLocation.chapter == chapter && "Made $chapter" in heading(chapter) }
+                    repeat(5) { driver.pumpFrames(1); seen += state.itemCount }
+                    assertTrue("Made $chapter" in heading(chapter), "$layout: chapter $chapter on screen")
+                }
+                assertEquals(setOf(count), seen.toSet(), "$layout: the number of pages")
+                assertEquals(emptyList(), scripts.failures.map { it.message })
+            }
+        }
+    }
 }

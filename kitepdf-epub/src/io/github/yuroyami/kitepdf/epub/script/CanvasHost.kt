@@ -165,7 +165,9 @@ internal class CanvasHost(
         if (c.bitmap.width <= 0 || c.bitmap.height <= 0) c.bitmap.clear()
         else if (fits(c.bitmap) && take(2 * pixelBytes(c.bitmap))) {
             if (!keepsText(c.bitmap)) textLost()
+            val wasOpaque = c.bitmap.isOpaque
             replace(c, rasterOf(c))
+            c.bitmap.isOpaque = wasOpaque
         }
     }
 
@@ -298,6 +300,15 @@ internal class CanvasHost(
                 ),
             )
         }
+    }
+
+    /** Whether [source] is a canvas without a clear pixel in it, as far as that shows without drawing it. */
+    fun isOpaque(source: CanvasSource): Boolean {
+        val content = (source as? CanvasSource.Drawing)?.content ?: return false
+        if (source.isOpaque) return true
+        val href = (content.children.singleOrNull() as? KiteXmlNode.Element)?.takeIf { it.tag == "image" }?.attrs?.get("href") ?: return false
+        val alpha = (images[href] ?: return false).softMaskAlpha ?: return true
+        return alpha.all { it == (-1).toByte() }
     }
 
     /** Makes [raster], premultiplied, what [c] shows. */
@@ -601,7 +612,8 @@ internal class CanvasHost(
         if (isHtml(el, "canvas")) {
             val (w, h) = sizeOf(el)
             if (w == 0 || h == 0) return listOf(ERROR, "InvalidStateError", "The image argument is a canvas element with a width or height of 0.")
-            return CanvasSource.Drawing(contexts[el]?.let(::contentOf), w.toDouble(), h.toDouble())
+            val c = contexts[el]
+            return CanvasSource.Drawing(c?.let(::contentOf), w.toDouble(), h.toDouble(), c?.bitmap?.isOpaque == true)
         }
         return imageOf(el)
     }

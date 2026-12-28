@@ -44,6 +44,11 @@ internal class BlobUrlStore {
     @kotlin.concurrent.Volatile
     private var pinned: Map<Int, Map<String, Entry>> = emptyMap()
 
+    private var frameKeys = 0
+
+    /** A number below zero for the blobs of one window of a frame, where a chapter goes by its own number. */
+    fun frameKey(): Int = lock.withLock { --frameKeys }
+
     /** Puts a new entry for [bytes] of [type] in the store, made by a script of [chapter], and answers its URL. */
     fun create(origin: String, chapter: Int, bytes: ByteArray, type: String): String {
         val url = "blob:$origin/" + uuid()
