@@ -207,13 +207,14 @@ internal object RevisionChanges {
             Role.WIDGET_LOOK -> PdfRevisionChange.Kind.FieldValue to "the appearance of field ${place.field}"
             Role.ANNOTATION, Role.ANNOTATION_LOOK -> PdfRevisionChange.Kind.Annotation to place.subject
             Role.ANNOTS, Role.FIELDS -> null
-            Role.FORM -> if (isFormUpkeep(after, changed)) null else PdfRevisionChange.Kind.Other to place.subject
+            Role.FORM -> if (isFormUpkeep(after, changed)) lostXfa(changed) else PdfRevisionChange.Kind.Other to place.subject
             Role.PAGE -> if (changed.all { it == "Annots" }) null else PdfRevisionChange.Kind.Other to place.subject
             Role.CATALOG -> {
                 val allowed = changed.all { key ->
                     key in CATALOG_KEYS || (key == "AcroForm" && (after as? PdfDictionary)?.get("AcroForm").let { form -> isFormUpkeep(form, changedKeys((before as? PdfDictionary)?.get("AcroForm"), form)) })
                 }
-                if (allowed) null else PdfRevisionChange.Kind.Other to place.subject
+                val form = changedKeys((before as? PdfDictionary)?.get("AcroForm"), (after as? PdfDictionary)?.get("AcroForm"))
+                if (allowed) (if ("AcroForm" in changed) lostXfa(form) else null) else PdfRevisionChange.Kind.Other to place.subject
             }
             Role.PAGE_TREE, Role.PAGE_CONTENT, Role.INFO, Role.METADATA -> PdfRevisionChange.Kind.Other to place.subject
         }
@@ -225,6 +226,10 @@ internal object RevisionChanges {
      */
     private fun isFormUpkeep(form: PdfObject?, changed: Set<String>): Boolean =
         changed.all { it in FORM_KEYS || (it == "XFA" && (form as? PdfDictionary)?.get("XFA") == null) }
+
+    /** The change to report for a form whose keys [changed] differ as [isFormUpkeep] allows: the loss of `/XFA`, or null. */
+    private fun lostXfa(changed: Set<String>): Pair<PdfRevisionChange.Kind, String>? =
+        if ("XFA" in changed) PdfRevisionChange.Kind.FieldValue to "the XML copy of the form's values" else null
 
     /** The keys whose values differ between two dictionaries or two streams' dictionaries, and `stream` for other stream data. */
     private fun changedKeys(before: PdfObject?, after: PdfObject?): Set<String> {

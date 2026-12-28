@@ -382,7 +382,7 @@ For any other rectangle, `page.displayToPage(rect)` and `page.pageToDisplay(rect
 
 Then the editor paints an opaque black box over each region.
 
-The editor empties each annotation and field that it takes off the page, and the rewrite leaves out the annotations. In a tagged PDF an element of the structure tree can name an image, a form or an annotation as its content. The rewrite keeps such a reference only where a page still shows the object, points it at the redacted copy where there is one, and takes the replacement text off the element. The page also loses its thumbnail, its metadata, its page-piece data and its associated files (`/AF`).
+The editor empties each annotation and field that it takes off the page, and the rewrite leaves out the annotations. In a tagged PDF an element of the structure tree can name an image, a form or an annotation as its content. The rewrite keeps such a reference only where a page still shows the object, points it at the redacted copy where there is one, and takes the title, the alternative texts and the associated files off the element. The page also loses its thumbnail, its metadata, its page-piece data and its associated files (`/AF`).
 
 Redaction removes too much rather than too little:
 

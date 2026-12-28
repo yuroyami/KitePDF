@@ -3304,7 +3304,7 @@ public class PageRenderer(
         // The reading line sits 0.3 em left of the first glyph's centre line, so a
         // reader's usual 0.2 em descent and 0.8 em ascent cover the column evenly.
         val first = metrics[0]
-        val lineX = (glyphs[0].advanceWidth * hScale / 2.0 - first.originX) * size - 0.3 * t.fontSize
+        val lineX = glyphs[0].advanceWidth * hScale / 2.0 * size - first.originX * kotlin.math.abs(size) - 0.3 * t.fontSize
         val column = glyphs.mapIndexed { i, glyph ->
             glyph.copy(advanceWidth = -metrics[i].displacement, advanceAdjust = -glyph.advanceAdjust)
         }

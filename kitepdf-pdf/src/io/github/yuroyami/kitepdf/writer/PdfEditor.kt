@@ -1843,7 +1843,7 @@ public class PdfEditor internal constructor(
      * always carries its own `/Resources`; an untouched page may inherit them
      * from an ancestor `/Pages` node, which [PdfPage.resources] already walks.
      */
-    private fun effectiveResources(ref: PdfReference): PdfDictionary? =
+    internal fun effectiveResources(ref: PdfReference): PdfDictionary? =
         when (val resources = effectivePageDict(ref)["Resources"]) {
             is PdfDictionary -> resources
             // A reference that fails to resolve to a dictionary returns null here,
@@ -2009,6 +2009,8 @@ public class PdfEditor internal constructor(
         if (rectangles.isEmpty()) return
         redactionImages = images
         redactionOfLines = ofLines
+        redactionLinesMet.clear()
+        redactionPage = page.objectNumber
         // ISO 32000-1, 7.9.5: a rectangle is two opposite corners in EITHER order and
         // the consumer normalises. Read positionally, an inverted one is inside out,
         // so every intersection test below would match nothing and the caller would
@@ -2038,6 +2040,7 @@ public class PdfEditor internal constructor(
         engine.stateFonts = loadStateFonts(pageResources)
         engine.imagePixels = images == RedactImages.Pixels
         engine.ofLines = ofLines
+        engine.linesMet = redactionLinesMet
         val filtered = engine.run(ops)
         noteDropped(pageResources, engine.droppedImageNames)
         // Recurse into every intersecting form XObject first: it decides which `Do`
@@ -2137,14 +2140,35 @@ public class PdfEditor internal constructor(
      */
     public fun redactHits(page: PdfPage, hits: List<KiteSearchHit>, images: RedactImages = RedactImages.Remove) {
         val here = hits.filter { it.pageIndex < 0 || it.pageIndex == page.index }
-        redactRegions(pageReference(page), here.flatMap { hit -> hit.quads.map(page::displayToPage) }, images, ofLines = true)
+        val ref = pageReference(page)
+        val boxes = here.flatMap { hit -> hit.quads.map(page::displayToPage) }.distinct()
+        val earlier = redactedRegionsByPage[ref.objectNumber]?.toList().orEmpty()
+        redactRegions(ref, boxes, images, ofLines = true)
+        // A box that met no line, as the box of turned text without a thickness can, takes all that it touches,
+        // unless an earlier call took its line already.
+        val unmet = boxes.filterIndexed { i, box ->
+            i !in redactionLinesMet && earlier.none { it.left <= box.left && it.right >= box.right && it.bottom <= box.bottom && it.top >= box.top }
+        }
+        redactRegions(ref, unmet, images, ofLines = false)
     }
 
     /** [RedactionEngine.ofLines] of the redaction now running. */
     internal var redactionOfLines = false
 
-    /** What a redaction took off a page, images and forms by object number, each with the copies that took its place. */
-    internal val redactedCopies = HashMap<Long, MutableList<PdfReference>>()
+    /** [RedactionEngine.linesMet] of the redaction now running, over the page and its forms. */
+    internal val redactionLinesMet = HashSet<Int>()
+
+    /** The page that the redaction now running works on, by object number. */
+    internal var redactionPage = 0L
+
+    /** An image or a form that a redaction took off [pages], with the copies that took its place. */
+    internal class RedactedObject {
+        val pages = HashSet<Long>()
+        val copies = ArrayList<PdfReference>()
+    }
+
+    /** What the redactions took off the pages, by object number. */
+    internal val redactedObjects = HashMap<Long, RedactedObject>()
 
     /**
      * Form object numbers on the CURRENT recursion descent. A form reached again

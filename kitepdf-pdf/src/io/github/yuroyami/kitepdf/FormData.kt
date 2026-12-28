@@ -11,6 +11,7 @@ import io.github.yuroyami.kitepdf.core.parser.PdfObject
 import io.github.yuroyami.kitepdf.core.parser.PdfReference
 import io.github.yuroyami.kitepdf.core.parser.PdfStream
 import io.github.yuroyami.kitepdf.core.parser.PdfString
+import io.github.yuroyami.kitepdf.core.kiteWarn
 import io.github.yuroyami.kitepdf.core.xml.KiteXml
 import io.github.yuroyami.kitepdf.core.xml.KiteXmlNode
 import io.github.yuroyami.kitepdf.parser.Parser
@@ -107,7 +108,7 @@ internal object FormData {
 
     private fun parseXfdf(xml: String): List<Pair<String, List<String>>> {
         val out = ArrayList<Pair<String, List<String>>>()
-        val names = NameBudget()
+        val names = NameBudget(xml.length)
         // A stack of its own, since a file can nest its fields as deep as it likes.
         val open = ArrayList<Pair<Iterator<KiteXmlNode>, String?>>().apply { add(KiteXml.parse(xml).children.iterator() to null) }
         while (open.isNotEmpty()) {
@@ -139,11 +140,17 @@ internal object FormData {
 
     /**
      * What the full names of one file may take together. Every field repeats the names above it, so a long
-     * name over many fields makes a list of any size from a small file. A form of 100,000 fields fits.
+     * name over many fields makes a list of any size from a small file. Names of 200 characters fit for every field that [size] bytes can hold.
      */
-    private class NameBudget {
-        private var left = 1 shl 24
-        fun takes(name: String): Boolean = (name.length <= left).also { if (it) left -= name.length }
+    private class NameBudget(size: Int) {
+        private var left = (1L shl 24) + 16L * size
+        private var told = false
+        fun takes(name: String): Boolean {
+            if (name.length <= left) { left -= name.length; return true }
+            if (!told) kiteWarn { "form data: the names of the fields are too long together, the rest is left out" }
+            told = true
+            return false
+        }
     }
 
     private fun parseFdf(data: ByteArray): List<Pair<String, List<String>>> {
@@ -165,9 +172,10 @@ internal object FormData {
         val out = ArrayList<Pair<String, List<String>>>()
         // Each field has one path to it (ISO 32000-1, 12.7.3.1), so one seen again is damage and is passed over.
         val seen = HashSet<Long>()
-        val names = NameBudget()
+        val names = NameBudget(data.size)
         // Fields can share one value, which is read once.
         val texts = HashMap<Long, String?>()
+        val lists = HashMap<Long, List<String>>()
         fun textOf(entry: PdfObject): String? {
             fun read() = when (val v = entry.resolve(refs)) {
                 is PdfString, is PdfStream -> fieldTextOf(v)
@@ -186,11 +194,12 @@ internal object FormData {
             val partial = (field["T"]?.resolve(refs) as? PdfString)?.asText()
             val full = (if (partial == null) prefix else nested(prefix, partial, open.size)) ?: continue
             val entry = field["V"]
-            val values = when (val v = entry?.resolve(refs)) {
+            fun read(): List<String> = when (val v = entry?.resolve(refs)) {
                 is PdfArray -> v.mapNotNull { item -> if (item.resolve(refs) is PdfString) textOf(item) else null }
                 null -> emptyList()
                 else -> listOfNotNull(textOf(entry))
             }
+            val values = if (entry is PdfReference) lists.getOrPut(entry.objectNumber, ::read) else read()
             if (values.isNotEmpty() && names.takes(full)) out += full to values
             field.getArray("Kids", refs)?.let { open.add(it.iterator() to full) }
         }

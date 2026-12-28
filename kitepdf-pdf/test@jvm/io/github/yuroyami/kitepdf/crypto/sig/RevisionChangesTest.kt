@@ -116,6 +116,12 @@ class RevisionChangesTest {
             val later = SigFixtures.update(first, mapOf(1 to catalog(o, fields).replace("/SigFlags 3", "/SigFlags 3 $xfa")))
             assertEquals(permitted, changes(later).all { it.isPermitted }, xfa)
         }
+        // The loss counts as a change of the values, so it is told of, and level 1 allows none (12.8.2.2, Table 254).
+        val without = SigFixtures.update(first, mapOf(1 to catalog(o, fields)))
+        for ((level, permitted) in listOf(1 to false, 2 to true, 3 to true, null to true)) {
+            val change = RevisionChanges.between(PdfDocument.open(first), PdfDocument.open(without), level, null).single()
+            assertEquals(Kind.FieldValue to permitted, change.kind to change.isPermitted, "level $level")
+        }
     }
 
     @Test

@@ -82,9 +82,13 @@ internal class RedactionEngine(
     /**
      * Whether the regions are the boxes of lines of text, as a search hit has them. Such a box takes in the
      * reach of the font above and below its line, and so a part of the lines next to it, so a run goes only
-     * when a region meets the middle third of its height, which holds its letters.
+     * when a region meets the middle third of its height as the text reader measures it, 0.2 em below the
+     * baseline to 0.8 em above it, whatever box the font claims.
      */
     var ofLines = false
+
+    /** With [ofLines], the places in the list of the regions that met a run, for the caller to see which did not. */
+    var linesMet: MutableSet<Int> = HashSet()
 
     /** An image XObject 'Do' invocation was dropped (intersected a region). */
     val droppedImageNames = LinkedHashSet<String>()
@@ -752,8 +756,8 @@ internal class RedactionEngine(
             val inset = if (ofLines) width * size * hScale / 3 else 0.0
             val x = -v.originX * kotlin.math.abs(size)
             val y = penY - v.originY * size
-            if (!hit && rectangles.isNotEmpty()) {
-                hit = boxIntersects(m, x0 = x + inset, y0 = y - 0.35 * t.fontSize, x1 = x + width * size * hScale - inset, y1 = y + t.fontSize)
+            if ((!hit || ofLines) && rectangles.isNotEmpty()) {
+                hit = hit or boxIntersects(m, x0 = x + inset, y0 = y - 0.35 * t.fontSize, x1 = x + width * size * hScale - inset, y1 = y + t.fontSize, ofText = true)
             }
             penY += v.displacement * size + t.charSpacing + (if (isWordSpace) t.wordSpacing else 0.0)
         }
@@ -835,8 +839,7 @@ internal class RedactionEngine(
         // The rise is in text space too, under the text matrix (9.3.7).
         val m = gs.ctm.concat(gs.text.textMatrix).concat(KiteMatrix.translation(0.0, gs.text.rise))
         if (ofLines) {
-            val third = (ascent + descent) / 3
-            return boxIntersects(m, x0 = minOf(0.0, advance), y0 = -descent + third, x1 = maxOf(0.0, advance), y1 = ascent - third)
+            return boxIntersects(m, x0 = minOf(0.0, advance), y0 = fs * (0.4 / 3), x1 = maxOf(0.0, advance), y1 = fs * (1.4 / 3), ofText = true)
         }
         return boxIntersects(m, x0 = minOf(0.0, advance) - pad, y0 = -descent - pad, x1 = maxOf(0.0, advance) + pad, y1 = ascent + pad)
     }
@@ -987,7 +990,7 @@ internal class RedactionEngine(
     }
 
     /** Map the box [x0,y0,x1,y1] through [m] and test its AABB against every rect. */
-    private fun boxIntersects(m: KiteMatrix, x0: Double, y0: Double, x1: Double, y1: Double): Boolean {
+    private fun boxIntersects(m: KiteMatrix, x0: Double, y0: Double, x1: Double, y1: Double, ofText: Boolean = false): Boolean {
         val corners = listOf(
             m.transformPoint(x0, y0), m.transformPoint(x1, y0),
             m.transformPoint(x0, y1), m.transformPoint(x1, y1),
@@ -996,10 +999,15 @@ internal class RedactionEngine(
         val maxX = corners.maxOf { it.first }
         val minY = corners.minOf { it.second }
         val maxY = corners.maxOf { it.second }
-        for (r in rectangles) {
-            if (minX < r.right && maxX > r.left && minY < r.top && maxY > r.bottom) return true
+        var met = false
+        for ((i, r) in rectangles.withIndex()) {
+            if (minX < r.right && maxX > r.left && minY < r.top && maxY > r.bottom) {
+                if (!ofLines) return true
+                met = true
+                if (ofText) linesMet.add(i)
+            }
         }
-        return false
+        return met
     }
 
     /* ─── Operand helpers ────────────────────────────────────────────────── */

@@ -205,6 +205,70 @@ class RemovedContentTest {
         }
     }
 
+    /** A title, a pronunciation, an associated file and some attributes repeat what an element shows (ISO 32000-2, 14.7.2 and 14.13). */
+    @Test
+    fun a_redacted_element_keeps_no_copy_of_its_content() {
+        val file = TestPdf.onePage(
+            "/Formula << /MCID 0 >> BDC BT /F1 12 Tf 20 100 Td (SECRETSUM) Tj ET EMC /P << /MCID 1 >> BDC BT /F1 12 Tf 20 20 Td (Other) Tj ET EMC",
+            resources = "/Font << /F1 << /Type /Font /Subtype /Type1 /BaseFont /Helvetica >> >>", pageEntries = "/StructParents 0", catalogEntries = "/StructTreeRoot 5 0 R",
+            extra = listOf(
+                "<< /Type /StructTreeRoot /K [6 0 R 9 0 R] /ParentTree << /Nums [0 [6 0 R 9 0 R]] >> >>",
+                "<< /Type /StructElem /S /Formula /P 5 0 R /Pg 3 0 R /K 0 /T (TITLESUM) /Phoneme (PHONEMESUM) /AF [7 0 R] /A [<< /O /Table /Summary (SUMMARYSUM) /RowSpan 2 >> 0] >>",
+                "<< /Type /Filespec /F (sum.mml) /EF << /F 8 0 R >> >>",
+                TestPdf.stream("MATHMLSUM", "/Type /EmbeddedFile"),
+                "<< /Type /StructElem /S /P /P 5 0 R /Pg 3 0 R /K 1 /T (OTHERTITLE) >>",
+            ),
+        )
+        for (byHit in listOf(false, true)) {
+            val editor = PdfDocument.open(file).let { doc ->
+                doc.edit().apply {
+                    if (byHit) redactHits(doc.pages[0], doc.pages[0].textContent().search("SECRETSUM"))
+                    else redactRegion(doc.pages[0], KiteRectangle(10.0, 90.0, 190.0, 120.0))
+                }
+            }
+            for (out in rewritesOf(editor)) {
+                val text = textOf(out)
+                for (gone in listOf("SECRETSUM", "TITLESUM", "PHONEMESUM", "MATHMLSUM", "SUMMARYSUM")) assertFalse(gone in text, "$gone, by hit $byHit")
+                assertTrue("OTHERTITLE" in text, "by hit $byHit")
+                val doc = PdfDocument.open(out)
+                val element = doc.trailer.getDict("Root", doc)!!.getDict("StructTreeRoot", doc)!!.getArray("K", doc)!![0].resolve(doc) as PdfDictionary
+                assertEquals("Formula", element.getName("S"))
+                assertEquals(listOf("O", "RowSpan"), (element.getArray("A", doc)!![0].resolve(doc) as PdfDictionary).map.keys.sorted())
+            }
+        }
+    }
+
+    @Test
+    fun an_image_on_two_pages_loses_the_text_of_the_redacted_one() {
+        val image = TestPdf.stream("ABCDEFGHIJKLMNOP", "/Type /XObject /Subtype /Image /Width 4 /Height 4 /ColorSpace /DeviceGray /BitsPerComponent 8")
+        fun page() = "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200] /Contents 5 0 R /Resources << /XObject << /Im 6 0 R >> >> >>"
+        fun figure(page: Int, alt: String) = "<< /Type /StructElem /S /Figure /P 7 0 R /Pg $page 0 R /K << /Type /OBJR /Obj 6 0 R >> /Alt ($alt) >>"
+        val file = TestPdf.build(
+            listOf(
+                "<< /Type /Catalog /Pages 2 0 R /StructTreeRoot 7 0 R >>", "<< /Type /Pages /Kids [3 0 R 4 0 R] /Count 2 >>", page(), page(),
+                TestPdf.stream("q 200 0 0 200 0 0 cm /Im Do Q"), image, "<< /Type /StructTreeRoot /K [8 0 R 9 0 R] >>", figure(3, "FIRSTALT"), figure(4, "SECONDALT"),
+            ),
+        )
+        for (images in RedactImages.entries) {
+            val out = edited(file) { doc ->
+                redactRegion(doc.pages[0], KiteRectangle(0.0, 0.0, 200.0, 60.0), images)
+                redactRegion(doc.pages[0], KiteRectangle(0.0, 100.0, 60.0, 160.0), images)
+            }
+            val text = textOf(out)
+            assertFalse("FIRSTALT" in text, "$images")
+            assertTrue("SECONDALT" in text, "$images")
+            // The element of the page whose image was blanked twice names the copy that the page draws.
+            if (images == RedactImages.Pixels) {
+                val doc = PdfDocument.open(out)
+                val tree = (doc.trailer.getDict("Root", doc)!!).getDict("StructTreeRoot", doc)!!
+                val first = tree.getArray("K", doc)!![0].resolve(doc) as PdfDictionary
+                val drawn = (doc.pages[0].reference!!.resolve(doc) as PdfDictionary).getDict("Resources", doc)!!.getDict("XObject", doc)!!.map.values.single()
+                val kid = first["K"]!!.resolve(doc).let { if (it is PdfArray) it[0].resolve(doc) else it } as PdfDictionary
+                assertEquals(drawn, kid["Obj"])
+            }
+        }
+    }
+
     /* ─── Search hits ─── */
 
     private val pages = listOf(
@@ -247,6 +311,79 @@ class RemovedContentTest {
             assertFalse("SECRETNAME" in text)
             for (kept in listOf("before gpqy", "behind bdlT")) assertTrue(kept in text, "$kept, leading $leading, form $inForm $rotate")
         }
+    }
+
+    /** The text reader gives a line the box of a usual font, whatever box the font of the line claims. */
+    @Test
+    fun a_hit_goes_whatever_box_its_font_claims() {
+        fun plain(box: String) = "<< /Type /Font /Subtype /Type1 /BaseFont /Odd /FirstChar 32 /LastChar 126 /Widths [${"500 ".repeat(95)}] " +
+            "/FontDescriptor << /Type /FontDescriptor /FontName /Odd /Flags 32 /FontBBox [$box] /Ascent 800 /Descent -200 /ItalicAngle 0 /CapHeight 700 /StemV 80 >> >>"
+        fun type3(matrix: String, box: String, width: String) = "<< /Type /Font /Subtype /Type3 /FontMatrix [$matrix] /FontBBox [$box] /CharProcs << /a 5 0 R >> " +
+            "/Encoding << /Type /Encoding /Differences [${(32..126).joinToString(" ") { "$it /a" }}] >> /FirstChar 32 /LastChar 126 /Widths [${"$width ".repeat(95)}] /ToUnicode 6 0 R >>"
+        val cases = listOf("0 -200 1000 3200", "0 -200 1000 10000", "-24 -2960 1454 772", "0 -4000 1000 900").map { plain(it) to "/F1 12 Tf 14 TL 72 700 Td" } + listOf(
+            type3("1 0 0 1 0 0", "0 -10 34 40", "25") to "/F1 1 Tf 60 TL 0.24 0 0 0.24 72 700 Tm",
+            type3("1 0 0 -1 0 0", "0 -10 34 40", "25") to "/F1 1 Tf 60 TL 0.24 0 0 0.24 72 700 Tm",
+            type3("0.01 0 0 0.01 0 0", "0 -200 1000 900", "60") to "/F1 1.2 Tf 2 TL 10 0 0 10 72 700 Tm",
+        )
+        for ((font, state) in cases) {
+            val file = TestPdf.onePage(
+                "BT $state (above) Tj T* (SECRET) Tj T* (below) Tj ET", resources = "/Font << /F1 $font >>", mediaBox = "0 0 612 792",
+                extra = listOf(
+                    TestPdf.stream("25 0 0 0 20 20 d1 0 0 20 20 re f"),
+                    TestPdf.stream("begincmap 1 begincodespacerange <00> <FF> endcodespacerange 1 beginbfrange <20> <7E> <0020> endbfrange endcmap"),
+                ),
+            )
+            val out = edited(file) { doc ->
+                val hits = doc.pages[0].textContent().search("SECRET")
+                assertEquals(1, hits.size, "$font $state")
+                redactHits(doc.pages[0], hits)
+            }
+            assertFalse("SECRET" in PdfDocument.open(out).pages[0].extractText(), "$font $state")
+        }
+    }
+
+    /** Text at any angle, skewed, mirrored, raised, in a form, and with a negative size: a hit never stays. */
+    @Test
+    fun a_hit_goes_however_its_line_is_placed() {
+        val r = kotlin.random.Random(7)
+        val down = "<< /Type /Font /Subtype /Type0 /BaseFont /V /Encoding /Identity-V /ToUnicode 5 0 R /DescendantFonts " +
+            "[<< /Type /Font /Subtype /CIDFontType2 /BaseFont /V /CIDSystemInfo << /Registry (Adobe) /Ordering (Identity) /Supplement 0 >> /DW 1000 >>] >>"
+        val map = TestPdf.stream("begincmap 1 begincodespacerange <0000> <FFFF> endcodespacerange 1 beginbfrange <0000> <00FF> <0000> endbfrange endcmap")
+        val fonts = "/Font << /F1 << /Type /Font /Subtype /Type1 /BaseFont /Helvetica >> /F2 $down >>"
+        fun n(v: Double) = (kotlin.math.round(v * 10000) / 10000).toString()
+        var found = 0
+        // The last one is mirrored text turned by a quarter, whose box has no thickness.
+        repeat(1500) { k ->
+            val fixed = k == 1499
+            val angle = if (fixed) 90.0 else if (r.nextInt(3) == 0) r.nextInt(4) * 90.0 else r.nextDouble() * 360
+            val c = kotlin.math.cos(angle * kotlin.math.PI / 180); val s = kotlin.math.sin(angle * kotlin.math.PI / 180)
+            val skew = if (!fixed && r.nextInt(3) == 0) (r.nextDouble() - .5) * 4 else 0.0
+            fun stretch() = if (!fixed && r.nextInt(4) == 0) .2 + r.nextDouble() * 3 else 1.0
+            val sx = stretch(); val sy = stretch() * if (fixed || r.nextInt(5) == 0) -1 else 1
+            val matrix = listOf(c * sx, s * sx, (c * skew - s) * sy, (s * skew + c) * sy).joinToString(" ", transform = ::n)
+            val vertical = !fixed && r.nextInt(5) == 0
+            val size = if (fixed) 12 else (4 + r.nextInt(20)) * if (r.nextInt(5) == 0) -1 else 1
+            val lead = n(abs(size) * if (fixed) 2.03 else 1.1 + r.nextDouble())
+            val step = if (vertical) "-$lead 0 Td" else "0 -$lead Td"
+            fun str(t: String) = if (vertical) t.map { it.code.toString(16).padStart(4, '0') }.joinToString("", "<", ">") else "($t)"
+            val rise = if (!fixed && r.nextInt(4) == 0) r.nextInt(12) - 6 else 0
+            val text = "BT /${if (vertical) "F2" else "F1"} $size Tf ${if (!fixed && r.nextInt(4) == 0) 40 + r.nextInt(150) else 100} Tz $rise Ts $matrix 300 400 Tm " +
+                "${str("above")} Tj $step ${str("alpha SECRET omega")} Tj $step ${str("below")} Tj ET"
+            val form = !fixed && r.nextInt(3) == 0
+            val file = TestPdf.onePage(
+                if (form) "q 0.8 0.3 -0.3 0.8 40 20 cm /Fm Do Q" else text, resources = "$fonts /XObject << /Fm 6 0 R >>", mediaBox = "0 0 612 792",
+                pageEntries = if (r.nextInt(3) == 0) "/Rotate ${90 * r.nextInt(4)}" else "",
+                extra = listOf(map, TestPdf.stream(if (form) text else "", "/Type /XObject /Subtype /Form /BBox [-900 -900 1800 1800] /Matrix [0.9 0 0.1 1 5 5] /Resources << $fonts >>")),
+            )
+            val out = edited(file) { doc ->
+                val hits = doc.pages[0].textContent().search("SECRET")
+                found += hits.size
+                redactHits(doc.pages[0], hits)
+                if (hits.isEmpty()) redactRegion(doc.pages[0], KiteRectangle(-9000.0, -9000.0, 9000.0, 9000.0))
+            }
+            assertFalse("SECRET" in PdfDocument.open(out).pages[0].extractText(), "$k: $text")
+        }
+        assertTrue(found > 1300, "$found hits")
     }
 
     @Test

@@ -110,9 +110,24 @@ class DamagedInputTest {
             val file = fdf("2 0 R", "2 0 obj << /T ($name) /Kids [$kids] >> endobj 4 0 obj ($value) endobj\n")
             val values = FormData.parse(file.encodeToByteArray())
             assertTrue(values.isNotEmpty())
-            assertTrue(values.sumOf { it.first.length.toLong() } <= 1L shl 24)
+            assertTrue(values.sumOf { it.first.length.toLong() } <= (1L shl 24) + 16L * file.length)
             assertEquals(1, values.map { it.second.single() }.fold(ArrayList<String>()) { seen, v -> if (seen.none { it === v }) seen.add(v); seen }.size)
         }
+    }
+
+    @Test
+    fun a_shared_list_of_values_is_read_once() {
+        val kids = (0 until 20_000).joinToString("") { "<</T(k$it)/V 4 0 R>>" }
+        val file = fdf("2 0 R", "2 0 obj << /T (n) /Kids [$kids] >> endobj 4 0 obj [${"(a)".repeat(10_000)}] endobj\n")
+        val values = FormData.parse(file.encodeToByteArray())
+        assertEquals(20_000, values.size)
+        assertTrue(values.all { it.second === values[0].second } && values[0].second.size == 10_000)
+    }
+
+    @Test
+    fun many_long_names_all_come_through() {
+        val fields = (0 until 100_000).joinToString("") { "<</T(${"n".repeat(163)}${it.toString().padStart(7, '0')})/V(x)>>" }
+        assertEquals(100_000, FormData.parse(fdf(fields, "").encodeToByteArray()).size)
     }
 
     /* ─── Paths ─── */
