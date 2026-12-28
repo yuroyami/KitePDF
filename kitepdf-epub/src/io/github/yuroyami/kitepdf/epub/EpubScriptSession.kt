@@ -1098,7 +1098,7 @@ public class EpubScriptSession(
             runCatching { opened?.close() }
             document.blobUrls.closeChapter(blobKey)
             canvases.release()
-            memory.close(held)?.let { document.scriptLeftovers.leave("$chapter/$path", work, it) }
+            document.scriptLeftovers.leave("$chapter/$path", work, memory.close(held) ?: 0)
         }
 
         /** Runs the document's scripts, then [beforeLoad], then the load event. */

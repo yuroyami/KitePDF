@@ -2033,6 +2033,7 @@ public class PdfEditor internal constructor(
         )
         engine.formMatrices = loadFormMatrices(pageResources)
         engine.formBBoxes = loadFormBBoxes(pageResources)
+        engine.reachesOutside = { reachesOutside(pageResources, it) }
         engine.extGStates = loadExtGStates(pageResources)
         engine.tilingPatternNames = loadTilingPatternNames(pageResources)
         engine.namedPropertyLists = loadPropertyLists(pageResources)
@@ -2132,6 +2133,7 @@ public class PdfEditor internal constructor(
         droppedAnnots.mapTo(removedAnnotations) { it.objectNumber }
         if (lostWidget(annotsBefore, annotsOf(newPage))) dropXfa()
         detachRedactedFields(droppedAnnots)
+        forgetForms()
     }
 
     /**
@@ -2193,6 +2195,18 @@ public class PdfEditor internal constructor(
 
     /** Form identity, [formKey] of object number plus rectangles plus pen, to the object holding that redaction. */
     internal val redactedFormCache = LinkedHashMap<String, PdfReference>()
+
+    /** What the redaction now running read of each form that is not too long to keep, by object number. */
+    internal val formReads = HashMap<Long, FormRead>()
+
+    /** The forms that show no text and draw no other form, or do not read, as the redaction now running found them. */
+    internal val textlessForms = HashSet<Long>()
+
+    /** The answers of [reachesOutside] in the redaction now running, by [formKey]. */
+    internal val outsideForms = HashMap<String, Boolean>()
+
+    /** The forms that [reachesOutside] is inside of. */
+    internal val outsideDescent = HashSet<Long>()
 
     /** A number per font a form inherits, for [formKey]. A [PdfFont] compares by identity. */
     internal val redactionFontIds = HashMap<PdfFont, Int>()

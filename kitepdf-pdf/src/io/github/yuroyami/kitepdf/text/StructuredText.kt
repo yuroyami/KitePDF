@@ -168,7 +168,8 @@ internal val PdfTextSpan.runsLeft: Boolean
  * makes such a span run right or down, so the same clustering serves all four quarter turns (#1126).
  *
  * The letters stand above their baseline by the box that [TextCollectorCanvas.TextRun.toSpan] builds,
- * four fifths of an em over it and one below. That tells a turned line from right-to-left text.
+ * four fifths of an em over it and one below. That tells a turned line from right-to-left text. Letters on
+ * the other side of a baseline that runs up are mirrored, unless they are of a right-to-left script.
  */
 internal val PdfTextSpan.isFlipped: Boolean
     get() {
@@ -177,7 +178,7 @@ internal val PdfTextSpan.isFlipped: Boolean
         val (x1, y1) = edges.last()
         val dx = x1 - x0
         val dy = y1 - y0
-        return if (kotlin.math.abs(dy) > kotlin.math.abs(dx)) dy > 0.0 && x0 + x1 > bounds.left + bounds.right
+        return if (kotlin.math.abs(dy) > kotlin.math.abs(dx)) dy > 0.0 && (x0 + x1 > bounds.left + bounds.right || !LogicalOrder.hasRtl(text))
         else dx < 0.0 && y0 + y1 > bounds.bottom + bounds.top
     }
 

@@ -41,6 +41,7 @@ internal fun PdfEditor.beginRedactionCall() {
     formSources.clear()
     claimedForms.clear()
     redactedFormCache.clear()
+    forgetForms()
     redactionFontIds.clear()
 }
 
@@ -387,6 +388,105 @@ internal fun PdfEditor.withSoftMaskAdditions(resources: PdfDictionary?, redactio
     return withEntry(resources, "ExtGState", PdfDictionary(merged))
 }
 
+/** A form as a redaction reads it: its operators, and what an engine over them needs, loaded once. */
+internal class FormRead(private val editor: PdfEditor, val stream: PdfStream, content: ByteArray) {
+    // A form may omit /Resources and take the page's (7.8.3). The renderer
+    // does the same, which is what keeps the mirror invariant true.
+    val resources: PdfDictionary? = stream.dict.getDict("Resources", editor.effective) ?: editor.redactionPageResources
+    val ops: List<Operation> = ContentStreamParser.parse(content, ContentStreamParser.colorSpaces(resources, editor.effective))
+
+    private val setUp: (List<KiteRectangle>, Double, Double, RedactionEngine.TextState) -> RedactionEngine = with(editor) {
+        val fonts = loadPageFonts(resources)
+        val images = loadImageXObjectNames(resources)
+        val forms = loadFormXObjectNames(resources)
+        val type3 = loadType3Fonts(resources)
+        val matrices = loadFormMatrices(resources)
+        val boxes = loadFormBBoxes(resources)
+        val states = loadExtGStates(resources)
+        val tilings = loadTilingPatternNames(resources)
+        val bands = loadFontBands(resources)
+        val stateFonts = loadStateFonts(resources)
+        val lists = loadPropertyLists(resources)
+        return@with { rectangles, lineWidth, miterLimit, text ->
+            RedactionEngine(fonts, images, forms, rectangles, lineWidth, miterLimit, text, type3).also {
+                it.formMatrices = matrices
+                it.formBBoxes = boxes
+                it.reachesOutside = { hit -> reachesOutside(resources, hit) }
+                it.extGStates = states
+                it.tilingPatternNames = tilings
+                it.fontBands = bands
+                it.stateFonts = stateFonts
+                it.namedPropertyLists = lists
+                it.imagePixels = redactionImages == RedactImages.Pixels
+                it.ofLines = redactionOfLines
+            }
+        }
+    }
+
+    /** An engine over [ops] for [rectangles] in the space of the form, with the state at its `Do`. */
+    fun engine(rectangles: List<KiteRectangle>, lineWidth: Double, miterLimit: Double, text: RedactionEngine.TextState): RedactionEngine =
+        setUp(rectangles, lineWidth, miterLimit, text)
+}
+
+/** The longest content of which [readForm] keeps the operators, which take many times the room of the bytes. */
+private const val KEPT_FORM_BYTES = 100_000
+
+/** The stream and the content of the form at [ref], or null when it is no form or does not decode. */
+private fun PdfEditor.formContent(ref: PdfReference): Pair<PdfStream, ByteArray>? {
+    val stream = formSources[ref.objectNumber]
+        ?: (effectiveObject(ref.objectNumber) as? PdfStream)?.also { formSources[ref.objectNumber] = it }
+        ?: return null
+    return runCatching { io.github.yuroyami.kitepdf.core.filters.FilterChain.decode(stream) }.getOrNull()?.let { stream to it }
+}
+
+/** The form at [ref] as the redaction now running reads it, or null when it does not read. */
+internal fun PdfEditor.readForm(ref: PdfReference): FormRead? {
+    formReads[ref.objectNumber]?.let { return it }
+    val (stream, content) = formContent(ref) ?: return null
+    return FormRead(this, stream, content).also { if (content.size <= KEPT_FORM_BYTES) formReads[ref.objectNumber] = it }
+}
+
+/** Forgets what the forms of a page read as, which only the redaction of that page needs. */
+internal fun PdfEditor.forgetForms() {
+    formReads.clear()
+    outsideForms.clear()
+    textlessForms.clear()
+}
+
+/** Whether [content] has the letters of an operator that shows text or draws a form, which costs less to see than to parse. */
+private fun mayShowText(content: ByteArray): Boolean {
+    for (i in content.indices) {
+        val next = if (i + 1 < content.size) content[i + 1].toInt() else 0
+        when (content[i].toInt()) {
+            '\''.code, '"'.code -> return true
+            'T'.code -> if (next == 'j'.code || next == 'J'.code) return true
+            'D'.code -> if (next == 'o'.code) return true
+        }
+    }
+    return false
+}
+
+/** Whether the form that [hit] draws has content under a region outside its `/BBox`, see [RedactionEngine.reachesOutside]. */
+internal fun PdfEditor.reachesOutside(resources: PdfDictionary?, hit: RedactionEngine.FormHit): Boolean {
+    val ref = resources?.getDict("XObject", effective)?.getRef(hit.name) ?: return false
+    if (ref.objectNumber in textlessForms || ref.objectNumber in outsideDescent || ref.objectNumber in formDescent) return false
+    val key = formKey(ref.objectNumber, hit.formRects, hit.lineWidth, hit.miterLimit, hit.text)
+    outsideForms[key]?.let { return it }
+    if (ref.objectNumber !in formReads && formContent(ref)?.let { mayShowText(it.second) } != true) {
+        textlessForms += ref.objectNumber
+        return false
+    }
+    val read = readForm(ref) ?: return false
+    outsideDescent += ref.objectNumber
+    try {
+        val engine = read.engine(hit.formRects, hit.lineWidth, hit.miterLimit, hit.text)
+        engine.run(read.ops)
+        return engine.hasLost.also { outsideForms[key] = it }
+    } finally {
+        outsideDescent -= ref.objectNumber
+    }
+}
+
 /**
  * Redact [rectangles] (in the form's OWN space) inside the form at [formRef],
  * recursing into any form it invokes in turn.
@@ -424,13 +524,8 @@ internal fun PdfEditor.redactFormXObject(
     miterLimit: Double,
     text: RedactionEngine.TextState,
 ): PdfReference? {
-    val stream = formSources[formRef.objectNumber]
-        ?: (effectiveObject(formRef.objectNumber) as? PdfStream)
-            ?.also { formSources[formRef.objectNumber] = it }
-        ?: return null
-    val content = runCatching {
-        io.github.yuroyami.kitepdf.core.filters.FilterChain.decode(stream)
-    }.getOrNull() ?: return null
+    val read = readForm(formRef) ?: return null
+    val stream = read.stream
 
     val claimed = claimable && claimedForms.add(formRef.objectNumber)
     val target = if (claimed) formRef else allocateReference()
@@ -439,29 +534,9 @@ internal fun PdfEditor.redactFormXObject(
     formDescent.addLast(formRef.objectNumber)
     descentTargets[formRef.objectNumber] = target
     try {
-        // A form may omit /Resources and take the page's (7.8.3). The renderer
-        // does the same, which is what keeps the mirror invariant true.
-        val formResources = stream.dict.getDict("Resources", effective) ?: redactionPageResources
-        val ops = ContentStreamParser.parse(content, ContentStreamParser.colorSpaces(formResources, effective))
-        val engine = RedactionEngine(
-            loadPageFonts(formResources),
-            loadImageXObjectNames(formResources),
-            loadFormXObjectNames(formResources),
-            rectangles,
-            lineWidth,
-            miterLimit,
-            text,
-            loadType3Fonts(formResources),
-        )
-        engine.formMatrices = loadFormMatrices(formResources)
-        engine.formBBoxes = loadFormBBoxes(formResources)
-        engine.extGStates = loadExtGStates(formResources)
-        engine.tilingPatternNames = loadTilingPatternNames(formResources)
-        engine.fontBands = loadFontBands(formResources)
-        engine.stateFonts = loadStateFonts(formResources)
-        engine.namedPropertyLists = loadPropertyLists(formResources)
-        engine.imagePixels = redactionImages == RedactImages.Pixels
-        engine.ofLines = redactionOfLines
+        val formResources = read.resources
+        val ops = read.ops
+        val engine = read.engine(rectangles, lineWidth, miterLimit, text)
         engine.linesMet = redactionLinesMet
         engine.removedBefore = removedLines[formRef.objectNumber].orEmpty()
         val filtered = engine.run(ops)

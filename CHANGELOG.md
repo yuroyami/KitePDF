@@ -34,6 +34,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   structure element of redacted content loses its title, its alternative texts and its associated files too.
 - A removed page takes its annotations and the text of its structure elements out of a tagged PDF, and no structure
   element keeps an object in the file that no page shows.
+- A redaction takes the text that a form draws outside its `/BBox`, and a search hit in mirrored text that runs up the
+  page has its box on its line.
 - A path segment without a current point draws nothing on every canvas.
 - Damaged PDF, FDF, ICC and Type 1 data opens and draws in time, and a Lab colour with a reversed range draws.
 - `AwtCanvas` draws a curve that leads far off the page in time, and an SVG path that does not start with a move draws

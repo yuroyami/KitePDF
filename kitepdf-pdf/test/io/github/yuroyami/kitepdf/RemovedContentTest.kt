@@ -363,6 +363,56 @@ class RemovedContentTest {
         }
     }
 
+    /** A cropped figure draws text outside the box of its form, which no page shows but a text reader finds. */
+    @Test
+    fun text_outside_the_box_of_a_form_goes() {
+        val fonts = "/Font << /F1 << /Type /Font /Subtype /Type1 /BaseFont /Helvetica >> >>"
+        val form = "/Type /XObject /Subtype /Form /BBox [0 100 200 200]"
+        val figure = "BT /F1 12 Tf 20 170 Td (Figure title) Tj ET BT /F1 12 Tf 20 50 Td (John Doe) Tj ET"
+        for (nested in listOf(false, true)) for (byHit in listOf(true, false)) {
+            val file = TestPdf.onePage(
+                "q 1 0 0 1 100 400 cm /Fm Do Q q 1 0 0 1 300 200 cm /Fm Do Q", resources = "$fonts /XObject << /Fm 5 0 R >>", mediaBox = "0 0 612 792",
+                extra = listOf(
+                    if (nested) TestPdf.stream("/In Do", "$form /Resources << /XObject << /In 6 0 R >> >>") else TestPdf.stream(figure, "$form /Resources << $fonts >>"),
+                    TestPdf.stream(figure, "$form /Resources << $fonts >>"),
+                ),
+            )
+            val out = edited(file) { doc ->
+                val hit = doc.pages[0].textContent().search("John").first { it.quads.first().left < 200 }
+                if (byHit) redactHits(doc.pages[0], listOf(hit)) else redactRegions(doc.pages[0], hit.quads.map(doc.pages[0]::displayToPage))
+            }
+            val left = PdfDocument.open(out).pages[0].extractText()
+            assertEquals(1, Regex("John Doe").findAll(left).count(), "nested $nested, by hit $byHit: $left")
+            assertEquals(2, Regex("Figure title").findAll(left).count(), "nested $nested, by hit $byHit: $left")
+        }
+    }
+
+    /** Mirrored text whose lines run up the page, a little off a quarter turn, keeps its lines apart. */
+    @Test
+    fun a_hit_in_mirrored_and_turned_text_goes() {
+        val names = listOf("above", "alpha SECRET omega", "gamma line four", "delta line five", "kappa line six", "sigma line seven")
+        val down = "<< /Type /Font /Subtype /Type0 /BaseFont /V /Encoding /Identity-V /ToUnicode 5 0 R /DescendantFonts " +
+            "[<< /Type /Font /Subtype /CIDFontType2 /BaseFont /V /CIDSystemInfo << /Registry (Adobe) /Ordering (Identity) /Supplement 0 >> /DW 1000 >>] >>"
+        val map = TestPdf.stream("begincmap 1 begincodespacerange <0000> <FFFF> endcodespacerange 1 beginbfrange <0000> <00FF> <0000> endbfrange endcmap")
+        fun hex(t: String) = t.map { it.code.toString(16).padStart(4, '0') }.joinToString("", "<", ">")
+        val streams = listOf("-0.0349 0.9994 0.9994 0.0349", "0.1736 0.9848 0.9848 -0.1736", "0 1 1 0").map { m ->
+            "BT /F1 10 Tf $m 300 400 Tm " + names.joinToString(" 0 -12 Td ") { "($it) Tj" } + " ET"
+        } + ("BT /F2 10 Tf 0.9994 0.0349 0.0349 -0.9994 300 400 Tm " + names.joinToString(" -12 0 Td ") { "${hex(it)} Tj" } + " ET")
+        for (stream in streams) {
+            val file = TestPdf.onePage(
+                stream, resources = "/Font << /F1 << /Type /Font /Subtype /Type1 /BaseFont /Helvetica >> /F2 $down >>", mediaBox = "0 0 612 792", extra = listOf(map),
+            )
+            val out = edited(file) { doc ->
+                val hits = doc.pages[0].textContent().search("SECRET")
+                assertEquals(1, hits.size, stream)
+                redactHits(doc.pages[0], hits)
+            }
+            val left = PdfDocument.open(out).pages[0].extractText()
+            assertFalse("SECRET" in left, "$stream: $left")
+            assertTrue("sigma" in left && "delta" in left, "$stream: $left")
+        }
+    }
+
     /** Text at any angle, skewed, mirrored, raised, in a form, and with a negative size: a hit never stays. */
     @Test
     fun a_hit_goes_however_its_line_is_placed() {

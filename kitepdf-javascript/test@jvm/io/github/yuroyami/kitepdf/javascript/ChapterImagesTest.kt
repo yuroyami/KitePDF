@@ -31,15 +31,18 @@ class ChapterImagesTest {
     fun paging_back_and_forth_holds_one_image_for_each_chapter(): TestResult = scriptTest {
         // More chapters than a runner keeps open, so each one closes and opens again.
         val count = 12
-        val book = book(count)
-        EpubScriptRunner(book, patient).use { runner ->
-            for (chapter in List(3) { (0 until count) + (count - 2 downTo 1) }.flatten()) {
-                runner.chapterOpened(chapter)
-                assertTrue(imagesOf(book).size <= count, "${imagesOf(book)}")
+        // With the limit of the policy, and without any.
+        for (policy in listOf(patient, EpubScriptPolicy(budgetMillis = patient.budgetMillis, documentMemoryLimitBytes = 0))) {
+            val book = book(count)
+            EpubScriptRunner(book, policy).use { runner ->
+                for (chapter in List(3) { (0 until count) + (count - 2 downTo 1) }.flatten()) {
+                    runner.chapterOpened(chapter)
+                    assertTrue(imagesOf(book).size <= count, "${imagesOf(book)}")
+                }
+                assertEquals(emptyList(), runner.failures.map { it.message })
             }
-            assertEquals(emptyList(), runner.failures.map { it.message })
+            assertEquals(count, imagesOf(book).size, "each chapter still shows its own")
         }
-        assertEquals(count, imagesOf(book).size, "each chapter still shows its own")
     }
 
     /** Two runners over one book: the tree of one takes the place of the other's, and the images follow. */

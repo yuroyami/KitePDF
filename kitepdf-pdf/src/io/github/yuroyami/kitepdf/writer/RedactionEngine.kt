@@ -175,6 +175,15 @@ internal class RedactionEngine(
     var formBBoxes: Map<String, KiteRectangle> = emptyMap()
 
     /**
+     * Whether a form that no region meets the `/BBox` of still has content under one. Such content paints
+     * nothing, but a text reader finds it. The caller answers it, as it reads the form.
+     */
+    var reachesOutside: (FormHit) -> Boolean = { false }
+
+    /** Whether anything went, or a form or a soft mask of this stream has content to go. */
+    val hasLost: Boolean get() = removals > 0 || formXObjectHits.any { it.intersects } || softMaskHits.isNotEmpty()
+
+    /**
      * The text state of ISO 32000-1, 9.3, with the renderer's defaults: a run shown
      * before any `Tf` draws at 12 points in the missing-font substitute.
      */
@@ -915,7 +924,7 @@ internal class RedactionEngine(
      * other invocation of the same form was about to rewrite it.
      *
      * The test is the mapped rects against the form's `/BBox`, the box outside
-     * which a form paints nothing (ISO 32000-1, 8.10.2). Two conservative fallbacks,
+     * which a form paints nothing (ISO 32000-1, 8.10.2), and then [reachesOutside]. Two conservative fallbacks,
      * because a redaction must never no-op on content it cannot reason about: a
      * singular matrix passes the page-space rects through unchanged and counts as
      * intersecting, and so does a form whose `/BBox` the caller could not read.
@@ -944,8 +953,9 @@ internal class RedactionEngine(
             mapped.add(KiteRectangle(left = minX, bottom = minY, right = maxX, top = maxY))
         }
         val bbox = formBBoxes[xobjectName]
-        val intersects = inv == null || bbox == null || mapped.any { overlaps(it, bbox) }
-        formXObjectHits.add(FormHit(xobjectName, mapped, opIndex, intersects, gs.lineWidth, gs.miterLimit, gs.text))
+        val meets = inv == null || bbox == null || mapped.any { overlaps(it, bbox) }
+        val hit = FormHit(xobjectName, mapped, opIndex, meets, gs.lineWidth, gs.miterLimit, gs.text)
+        formXObjectHits.add(if (!meets && reachesOutside(hit)) hit.copy(intersects = true) else hit)
     }
 
     /** Records the soft mask group [group] that the `gs` of [extGStateName] at [opIndex] installs (#631). */
