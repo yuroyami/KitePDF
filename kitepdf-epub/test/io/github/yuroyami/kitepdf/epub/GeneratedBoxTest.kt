@@ -179,6 +179,15 @@ class GeneratedBoxTest {
         assertEquals(listOf(40, 30, 70, 50), red("<p>x</p><div style='margin-left:30pt;height:40pt;transform:rotate(0deg)'>$inside</div>"), "a transformed box holds it")
     }
 
+    /** A clip cuts an absolute box only when that counts its place from the clip or from a box in it (CSS 2.1, 11.1.1; #1472). */
+    @Test
+    fun a_clip_leaves_alone_the_absolute_boxes_that_it_does_not_hold() {
+        val mark = "<span class='r' style='position:absolute;left:60pt;top:10pt;width:20pt;height:10pt'></span>"
+        assertEquals(listOf(60, 10, 80, 20), red("<div style='width:40pt;overflow:hidden'><p>ab $mark</p></div>"))
+        assertEquals(emptyList(), red("<div style='position:relative;width:40pt;overflow:hidden'><p>ab $mark</p></div>"))
+        assertEquals(listOf(60, 10, 80, 20), red("<div style='position:relative'><div style='width:40pt;overflow:hidden'><div>$mark</div></div></div>"))
+    }
+
     /** Each level asked for all the ones around it, which doubled the time of the page with each. The parser goes no deeper. */
     @Test
     fun a_deep_nest_in_one_space_paints() {

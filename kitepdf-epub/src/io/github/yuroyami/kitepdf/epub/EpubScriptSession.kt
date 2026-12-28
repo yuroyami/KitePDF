@@ -662,13 +662,13 @@ public class EpubScriptSession(
             val y = box?.bottom ?: 0.0
             if (isHtml(el, "body")) return none
             if (el.parent === dom.root || styles.last().position == CssPosition.FIXED) return Triple(null, x, y)
-            val positioned = styles.last().position != CssPosition.STATIC
+            val positioned = styles.last().holdsAbsolute
             var at = el.parent
             var i = styles.size - 2
             while (at != null && at !== dom.root && i >= 0) {
                 val style = styles[i--]
                 val isBody = isHtml(at, "body")
-                val own = style.position != CssPosition.STATIC
+                val own = style.holdsAbsolute
                 val cell = !positioned && (isHtml(at, "td") || isHtml(at, "th") || isHtml(at, "table"))
                 if (own || cell || isBody) {
                     if (isBody && !own) return Triple(at, x, y)

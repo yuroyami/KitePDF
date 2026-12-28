@@ -609,6 +609,24 @@ internal object Paginator {
             is TableRowBox -> b.cells
             else -> emptyList()
         }
+        // The absolute boxes that a static box with a clip holds in the document, but does not cut: they paint after it.
+        val escaped = HashSet<LayoutBox>()
+        fun escapesOf(clip: LayoutBox): List<LayoutBox> {
+            val out = ArrayList<LayoutBox>()
+            fun look(b: LayoutBox) {
+                fun meet(c: LayoutBox) {
+                    val s = c.style
+                    when {
+                        c is TextBlockBox -> for (line in c.lines) for (a in line.asides) meet(a.box)
+                        s.outOfPlace -> if (escaped.add(c)) out += c
+                        !s.holdsAbsolute && s.opacity >= 1.0 -> look(c)
+                    }
+                }
+                for (c in children(b)) meet(c)
+            }
+            look(clip)
+            return out
+        }
         fun group(box: LayoutBox) {
             box.decoRank = rank++
             val negative = ArrayList<LayoutBox>()
@@ -620,9 +638,15 @@ internal object Paginator {
             fun content(b: LayoutBox) {
                 if (b is TextBlockBox) flow.addAll(b.lines) else if (b is ImageBox) flow.add(b)
             }
+            val moved = HashSet<LayoutBox>()
             fun walk(b: LayoutBox) {
                 fun place(c: LayoutBox) {
+                    fun lift(clip: LayoutBox) {
+                        val s = clip.style
+                        if (s.clipsOverflow && !s.holdsAbsolute && s.opacity >= 1.0) for (a in escapesOf(clip)) { moved += a; place(a) }
+                    }
                     val z = c.style.zIndex ?: 0
+                    if (c in escaped && c !in moved) return
                     when {
                         c is TextBlockBox -> {
                             // The floats and the absolute boxes in the text take their own layers (#1192).
@@ -630,10 +654,10 @@ internal object Paginator {
                             content(c)
                         }
                         c.style.position != CssPosition.STATIC -> (if (z < 0) negative else if (z > 0) positive else zero) += c
-                        c.style.cssFloat != CssFloat.NONE -> floats += c
+                        c.style.cssFloat != CssFloat.NONE -> { floats += c; lift(c) }
                         // An opacity below 1, like a clip of the overflow here, paints the box as one group,
                         // in the layer of a positioned box with z-index 0 (CSS Color 4, 14; #28).
-                        c.hasEffects -> zero += c
+                        c.hasEffects -> { zero += c; lift(c) }
                         else -> { blocks += c; content(c); walk(c) }
                     }
                 }

@@ -36,6 +36,15 @@ class OffsetParentTest {
         assertEquals(listOf("box 7 7", "TD true true", "over", "5 5 0"), logOf(scripted(markup, script)))
     }
 
+    @Test
+    fun a_transformed_box_is_an_offset_parent(): TestResult = scriptTest {
+        val script = "var a = $('#a'); log(a.offsetParent.id + ' ' + a.offsetLeft + ' ' + a.offsetTop);"
+        for (style in listOf("transform:rotate(0deg)", "transform-style:preserve-3d")) {
+            val markup = "<div style=\"padding:50px 40px\"><div id=\"h\" style=\"$style;width:80px;height:40px\"><div id=\"a\" style=\"position:absolute;left:5px;top:10px\">b</div></div></div>"
+            assertEquals(listOf("h 5 10"), logOf(scripted(markup, script)), style)
+        }
+    }
+
     /** The numbers of Chromium (#1472). */
     @Test
     fun the_client_size_leaves_the_borders_out(): TestResult = scriptTest {
