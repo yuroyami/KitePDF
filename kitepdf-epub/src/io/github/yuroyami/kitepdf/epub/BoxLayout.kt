@@ -438,6 +438,8 @@ internal class BoxLayout(
         /** How far this box has moved down to let its top margin collapse with its children's. */
         private var shifted = 0.0
         private val floatsBefore: Int
+        /** How much higher than its items need a flex or grid container is, because of a height that it has. */
+        private var spare = 0.0
         /** The floats placed before the first in-flow child, which move down with the box while its top margin still collapses. */
         private val leadingFloats = ArrayList<LayoutBox>()
 
@@ -512,8 +514,10 @@ internal class BoxLayout(
             children = if (itemLayout || columnCount > 1) emptyList() else box.children
             if (itemLayout) {
                 val least = if (definite == null) s.minHeightPt ?: 0.0 else 0.0
+                itemsNeed = Double.MAX_VALUE
                 cursorY += if (s.display == Display.GRID) layoutGrid(box, contentLeft, contentW, contentTop, definite, least)
                 else layoutFlex(box, contentLeft, contentW, contentTop, definite, least)
+                spare = (cursorY - contentTop - itemsNeed).coerceAtLeast(0.0)
             } else if (columnCount > 1) {
                 cursorY += layoutColumns(box, contentLeft, contentW, contentTop, columnCount, gap)
             }
@@ -675,7 +679,7 @@ internal class BoxLayout(
             activeFloats = outerFloats
 
             val natural = cursorY - contentTop
-            box.naturalHeight = natural + verticalInsets(s)
+            box.naturalHeight = natural - spare + verticalInsets(s)
             var contentH = natural
             s.heightPt?.let { contentH = it }
             s.maxHeightPt?.let { if (contentH > it) contentH = it }
@@ -852,6 +856,9 @@ internal class BoxLayout(
     private var work = 0L
     private var againWork = 0L
     private var againFrom = -1L
+
+    /** The content height that the items of the flex or grid container laid out last need without a height of its own. */
+    private var itemsNeed = 0.0
 
     /** True in a first pass, which only measures: a second one lays all of it out again, so the boxes in it need none of their own. */
     private var provisional = false
@@ -1557,11 +1564,13 @@ internal class BoxLayout(
             }
         }
         val laid = lines.map { rowLine(it, fs) }
+        val need = laid.sumOf { it.cross } + fs.rowGap * (laid.size - 1)
         val used = placeLines(laid, fs, contentTop, ownHeight, least)
         for (l in laid) {
             for (item in l.items) if (stretches(item, fs, contentW)) stretch(item.box, l.cross - marginTop(item.box) - marginBottom(item.box), item.again)
             placeRowLine(l.items, fs, fromRight, contentLeft, contentW, fs.columnGap, l.top, l.cross, l.baseline)
         }
+        itemsNeed = need
         return used
     }
 
@@ -1707,8 +1716,11 @@ internal class BoxLayout(
             val inside = if (item.again) shareBase(item, contentW, open) else null
             if (item.target < item.box.borderBoxHeight - FLEX_EPSILON) shrink(item.box, item.target, item.again, inside)
             else stretch(item.box, item.target, item.again, inside)
+            // A container in the second pass can need more than in the first, and what follows it comes after it.
+            if (itemContainer(item.box)) item.target = maxOf(item.target, item.box.borderBoxHeight)
         }
         placeColumn(box.style, items, contentLeft, contentW, contentTop, mainSize)
+        itemsNeed = items.sumOf { it.marginStart + it.hypo + it.marginEnd } + fs.rowGap * (items.size - 1)
         return maxOf(mainSize, items.sumOf { it.outer } + fs.rowGap * (items.size - 1))
     }
 
@@ -1724,6 +1736,8 @@ internal class BoxLayout(
         val own = s.heightPt != null && basis !is FlexBasis.Length && basis !is FlexBasis.Percent
         return HeightBase.of(definiteHeight(s, if (flexed || !own) item.target else item.base))
     }
+
+    private fun itemContainer(b: LayoutBox): Boolean = b is BlockBox && (b.style.display == Display.FLEX || b.style.display == Display.GRID)
 
     /** The cross size of [item] in a column: the whole width when it stretches, else the width its content asks. */
     private fun columnItemWidth(item: FlexItem, fs: FlexStyle, contentW: Double): Double {
@@ -1761,7 +1775,7 @@ internal class BoxLayout(
                 else -> if (!anonymous && b !is ImageBox && inHeight.heightPt != null) inHeight.heightPt + insets else content
             }
             // Laid-out content is never cut, so an item never shrinks below it, but it does below a height of its own (4.5).
-            item.min = if (b !is BlockBox || definiteHeight == null || inHeight.heightPt == null) content
+            item.min = if (b !is BlockBox || definiteHeight == null || inHeight.heightPt == null || itemContainer(b) && !item.again) content
             else maxOf(b.naturalHeight, insets + (inHeight.minHeightPt ?: 0.0)).coerceAtMost(content)
             item.max = maxOf(content, if (!anonymous && inHeight.maxHeightPt != null) inHeight.maxHeightPt + insets else Double.MAX_VALUE)
             item.hypo = item.base.coerceIn(item.min, item.max)
@@ -2238,6 +2252,7 @@ internal class BoxLayout(
             firstPass(item.box, contentLeft, contentTop, width, item.again, known = ownHeight != null || item.fixedRows)
         }
         heightBase = around
+        val need = if (ownHeight == null) Double.MAX_VALUE else gridRowsNeed(rows, items, s.flex.rowGap)
         val height = gridRows(rows, items, s, ownHeight, least)
         for (item in items) {
             val b = item.box
@@ -2248,7 +2263,14 @@ internal class BoxLayout(
             heightBase = around
             placeInArea(item, s, contentLeft, contentW, contentTop)
         }
+        itemsNeed = need
         return height
+    }
+
+    /** The height of the [rows] of a grid for its [items] when it has none of its own. */
+    private fun gridRowsNeed(rows: List<GridTrackSize>, items: List<GridItem>, gap: Double): Double {
+        sizeGridRows(rows, items, null, gap, false, null)
+        return rows.sumOf { it.base } + gap * (rows.size - 1)
     }
 
     /** The items of the grid [box], in the order that they are placed in. */

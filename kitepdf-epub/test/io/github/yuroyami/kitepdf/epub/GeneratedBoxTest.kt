@@ -197,6 +197,13 @@ class GeneratedBoxTest {
         assertEquals(listOf(listOf(0.0, 30.0), listOf(30.0, 50.0)), places("height:60pt;flex-shrink:3", "height:60pt"))
         assertEquals(listOf(listOf(0.0, 50.0), listOf(50.0, 30.0)), places("height:60pt;padding:10pt 0", "height:60pt"))
         assertEquals(listOf(listOf(0.0, 75.0), listOf(75.0, 20.0)), places("height:100%;min-height:75pt", caption))
+        val plate = "|<div style='width:20pt;height:40pt'></div>"
+        for (style in listOf("display:flex;justify-content:center;align-items:center", "display:grid;place-items:center", "display:flex;flex-direction:column;justify-content:center")) {
+            assertEquals(listOf(listOf(0.0, 60.0), listOf(60.0, 20.0)), places("height:100%;$style$plate", caption), style)
+        }
+        val nested = "height:30pt;display:flex;flex-direction:column|<div style='height:120pt;flex-shrink:.4'>x</div><p>p</p>"
+        val (first, second) = places(nested, caption)
+        assertTrue(second[0] >= first[0] + first[1] - 1e-6, "what follows a nested column comes after it: $first $second")
     }
 
     /** A clip cuts an absolute box only when that counts its place from the clip or from a box in it (CSS 2.1, 11.1.1; #1472). */
