@@ -712,6 +712,35 @@ internal class ScriptDom(
         }
     }
 
+    /** About how many bytes the trees hold, those outside every document too, with what the scripts follow in them. */
+    fun bytes(): Long {
+        var sum = changes.bytes()
+        val seen = HashSet<KiteXmlNode>()
+        fun add(top: KiteXmlNode) = walk(top) { if (seen.add(it)) sum += bytesOf(it) }
+        add(root)
+        for (d in documents) add(d)
+        for (n in nodes.values) if (n !in seen) add(rootOf(n))
+        return sum
+    }
+
+    /** About how many bytes [node] holds, with its subtree. */
+    fun bytesUnder(node: KiteXmlNode): Long {
+        var sum = 0L
+        walk(node) { sum += bytesOf(it) }
+        return sum
+    }
+
+    /** What [node] holds without its children. */
+    fun bytesOf(node: KiteXmlNode): Long = when (node) {
+        is KiteXmlNode.Text -> ScriptMemory.LEAF + ScriptMemory.of(node.text)
+        is KiteXmlNode.Comment -> ScriptMemory.LEAF + ScriptMemory.of(node.text)
+        is KiteXmlNode.Element -> {
+            var sum = ScriptMemory.ELEMENT + ScriptMemory.of(node.tag)
+            for ((name, value) in node.attrs) sum += ScriptMemory.ATTRIBUTE + ScriptMemory.of(name) + ScriptMemory.of(value)
+            sum
+        }
+    }
+
     private fun walk(top: KiteXmlNode, visit: (KiteXmlNode) -> Unit) {
         val pending = ArrayDeque<KiteXmlNode>()
         pending.addLast(top)

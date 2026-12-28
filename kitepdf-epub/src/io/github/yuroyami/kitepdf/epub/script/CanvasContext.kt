@@ -119,6 +119,17 @@ internal class CanvasContext(val canvas: KiteXmlNode.Element, private val host: 
 
     fun save() { stack.add(state.copy()) }
 
+    /** About how many bytes the drawing, the path and the states hold. */
+    fun bytes(): Long {
+        val clips = HashSet<CanvasClip>()
+        var sum = bitmap.bytes + path.size * ScriptMemory.SEGMENT
+        for (s in stack + state) {
+            sum += ScriptMemory.STATE + ScriptMemory.of(s.lang) + ScriptMemory.of(s.filter) + ScriptMemory.of(s.font.familyList) + s.dash.size * 16L + s.clip.size * 8L
+            for (c in s.clip) if (clips.add(c)) sum += ScriptMemory.HANDLE + c.path.segments.size * ScriptMemory.SEGMENT
+        }
+        return sum
+    }
+
     fun restore() {
         if (stack.isNotEmpty()) state = stack.removeAt(stack.lastIndex)
     }
@@ -356,7 +367,18 @@ internal class CanvasContext(val canvas: KiteXmlNode.Element, private val host: 
             }
             else -> composite(op, node, clip)
         }
-        if (bitmap.depth > MAX_DEPTH) host.flatten(this)
+        settle()
+    }
+
+    /**
+     * Turns the canvas into one image when it nests too deep or its list is too long to paint again
+     * and again. A list that grew over several frames has a lower limit than one that a script
+     * draws at once, since an animation that never clears the canvas would only add to it.
+     */
+    private fun settle() {
+        val weight = bitmap.weight
+        if (bitmap.depth > MAX_DEPTH || weight > MAX_WEIGHT) host.flatten(this)
+        else if (weight > MAX_WEIGHT_OVER_FRAMES && bitmap.frames > MAX_FRAMES && host.keepsText(bitmap)) host.flatten(this)
     }
 
     /** The operations that read the canvas as an image: each source or destination masked by the other's alpha. */
@@ -492,7 +514,10 @@ internal class CanvasContext(val canvas: KiteXmlNode.Element, private val host: 
 
     fun fillRect(x: Double, y: Double, w: Double, h: Double) {
         if (!finite(x, y, w, h) || w == 0.0 || h == 0.0) return
-        fill(rectPath(x, y, w, h), false)
+        val rect = rectPath(x, y, w, h)
+        // Nothing shows through an opaque rectangle over the whole canvas, so what is under it goes.
+        if (paintsOver() && coversCanvas(rect) && clipCoversCanvas()) bitmap.clear()
+        fill(rect, false)
     }
 
     fun strokeRect(x: Double, y: Double, w: Double, h: Double) {
@@ -506,12 +531,23 @@ internal class CanvasContext(val canvas: KiteXmlNode.Element, private val host: 
         if (!finite(x, y, w, h) || w == 0.0 || h == 0.0) return
         val rect = rectPath(x, y, w, h)
         host.changed()
-        if (state.clip.isEmpty() && coversCanvas(rect)) {
+        if (coversCanvas(rect) && clipCoversCanvas()) {
             bitmap.clear()
             return
         }
         bitmap.erase(element("path", "d" to pathData(rect), "fill" to "#000000"), state.clip)
+        settle()
     }
+
+    /** Whether a fill hides all that is under it: an opaque colour, drawn as it is. */
+    private fun paintsOver(): Boolean {
+        val color = (state.fill as? CanvasPaint.Solid)?.color ?: return false
+        return color.a == 255 && state.alpha == 1.0 && state.composite in PAINTS_OVER && state.filter == "none" &&
+            (state.shadowColor.a == 0 || (state.shadowBlur == 0.0 && state.shadowX == 0.0 && state.shadowY == 0.0))
+    }
+
+    /** Whether the clip leaves the whole canvas: there is none, or each is a rectangle that holds it. */
+    private fun clipCoversCanvas(): Boolean = state.clip.all { rectangleOf(it.path) != null && coversCanvas(it.path) }
 
     private fun rectPath(x: Double, y: Double, w: Double, h: Double): KitePath = CanvasPath().also { it.rect(state.transform, x, y, w, h) }.path()
 
@@ -673,6 +709,16 @@ internal class CanvasContext(val canvas: KiteXmlNode.Element, private val host: 
     companion object {
         /** How deep the content of a canvas may nest before it becomes pixels. The SVG painter stops at 32, and one operation adds up to ten steps. */
         private const val MAX_DEPTH = 14
+
+        /** The weight at which a canvas becomes pixels, whatever its text. */
+        private const val MAX_WEIGHT = 4000
+
+        /** The weight at which it does when it was shown more than [MAX_FRAMES] times since it was blank or one image. */
+        private const val MAX_WEIGHT_OVER_FRAMES = 128
+        private const val MAX_FRAMES = 4
+
+        /** The operations that put an opaque source over the canvas as it is. */
+        private val PAINTS_OVER = setOf("source-over", "copy")
 
         /** A rectangle in canvas pixels. */
         fun rectangle(left: Double, top: Double, right: Double, bottom: Double): KitePath = KitePath(

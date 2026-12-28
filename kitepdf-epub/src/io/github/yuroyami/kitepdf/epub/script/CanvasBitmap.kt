@@ -28,6 +28,10 @@ internal class CanvasClip(val path: KitePath, val evenOdd: Boolean)
  * works on the pixels themselves, so [replaceWith] takes a function that makes the image, and calls
  * it only when the content is read as SVG or drawn on.
  *
+ * A canvas also becomes one image when its list gets long, since each paint draws all of it again.
+ * [weight] counts the list, and [frames] how often it was shown and then drawn on, so that a
+ * drawing made once stays shapes for longer than an animation that never clears the canvas.
+ *
  * An element is never changed once a snapshot holds it, so the layout may keep a snapshot while a
  * script goes on drawing.
  */
@@ -59,6 +63,33 @@ internal class CanvasBitmap(var width: Int, var height: Int, private val clipIma
     var depth: Int = 0
         private set
 
+    /**
+     * What the content costs to paint and to hold: one for each element, one more for each
+     * [WEIGHT_CHARS] characters of its attributes, one for each eraser in each mask, and one for
+     * each [WEIGHT_PIXELS] pixels of a canvas image, once for each image.
+     */
+    val weight: Int get() = (drawn + defined + pictured + chunks.size.toLong() * erasers.size).coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
+
+    /** About how many bytes the shapes hold. The pixels are the host's. */
+    val bytes: Long get() = (drawn + defined) * WEIGHT_BYTES
+
+    /** What the drawings and the erasers weigh, and what the definitions do. */
+    private var drawn = 0L
+    private var defined = 0L
+
+    /** What the canvas images weigh, and the hrefs of those that count in it. */
+    private var pictured = 0L
+    private val pictures = HashSet<String>()
+
+    /** Whether the content has text, which some hosts cannot draw into pixels. */
+    var hasText: Boolean = false
+        private set
+
+    /** How often the content was shown or read as pixels, after a change, since the canvas was last blank or one image. */
+    var frames: Int = 0
+        private set
+    private var shownVersion = -1
+
     /** Moves on every change, so the page knows to paint the canvas again. */
     var version: Int = 0
         private set
@@ -74,7 +105,19 @@ internal class CanvasBitmap(var width: Int, var height: Int, private val clipIma
         el.attrs = el.attrs + ("id" to id)
         defs.add(el)
         defDepths[id] = depthOf(el)
+        defined += weightOf(el)
+        look(el)
         return id
+    }
+
+    /** Notes the text and the canvas images of [el], which is new here. */
+    private fun look(el: KiteXmlNode.Element) {
+        if (el.tag == "text") hasText = true
+        if (el.tag == "image") el.attrs["href"]?.takeIf { it.startsWith(CanvasImages.SCHEME) && pictures.add(it) }?.let {
+            val pixels = (el.attrs["width"]?.toDoubleOrNull() ?: 0.0) * (el.attrs["height"]?.toDoubleOrNull() ?: 0.0)
+            pictured += (pixels / WEIGHT_PIXELS).toLong()
+        }
+        for (c in el.children) if (c is KiteXmlNode.Element) look(c)
     }
 
     /** Wipes the canvas, as setting its size or `clearRect` over all of it does. */
@@ -91,6 +134,12 @@ internal class CanvasBitmap(var width: Int, var height: Int, private val clipIma
         late = null
         isPixels = false
         blends = false
+        drawn = 0
+        defined = 0
+        pictured = 0
+        pictures.clear()
+        hasText = false
+        frames = 0
         version++
     }
 
@@ -183,6 +232,8 @@ internal class CanvasBitmap(var width: Int, var height: Int, private val clipIma
             openClip = clip
         }
         depth = maxOf(depth, depthOf(el) + clip.size.coerceAtMost(MAX_CLIPS))
+        drawn += weightOf(el)
+        look(el)
         version++
     }
 
@@ -205,6 +256,8 @@ internal class CanvasBitmap(var width: Int, var height: Int, private val clipIma
         if (chunks.isEmpty()) return
         val eraser = wrapClip(silhouette, clip)
         erasers.add(eraser)
+        drawn += weightOf(eraser)
+        look(eraser)
         // The mask around the content that it erases is one step more.
         depth = maxOf(depth, depthOf(eraser)) + if (erasers.size == 1) 1 else 0
         openGroup = null
@@ -288,6 +341,9 @@ internal class CanvasBitmap(var width: Int, var height: Int, private val clipIma
         val masks = ArrayList<KiteXmlNode.Element>()
         val g = fold(masks, "f${nextId++}m")
         defs.addAll(masks)
+        // The drawings count again where the folded group goes, and the erasers in each mask.
+        defined += masks.sumOf { weightOf(it) }
+        drawn = 0
         return g
     }
 
@@ -298,6 +354,10 @@ internal class CanvasBitmap(var width: Int, var height: Int, private val clipIma
     fun snapshot(): KiteXmlNode.Element {
         openGroup = null
         openClip = null
+        if (shownVersion != version) {
+            shownVersion = version
+            frames++
+        }
         return root().also { svg -> content()?.let { svg.children.add(it) } }
     }
 
@@ -332,6 +392,27 @@ internal class CanvasBitmap(var width: Int, var height: Int, private val clipIma
 
     companion object {
         const val SVG_NS = "http://www.w3.org/2000/svg"
+
+        /** How many characters of an element's attributes weigh as much as the element. */
+        private const val WEIGHT_CHARS = 512
+
+        /** What one of [weight] holds: an element with its map of attributes, or the characters that weigh as much. */
+        private const val WEIGHT_BYTES = 512L
+
+        /** About how many bytes [el] and all in it hold. */
+        fun bytesOf(el: KiteXmlNode.Element): Long = weightOf(el) * WEIGHT_BYTES
+
+        /** How many pixels of a canvas image do. */
+        private const val WEIGHT_PIXELS = 4096
+
+        /** What [el] and all in it cost, as [weight] counts it. */
+        private fun weightOf(el: KiteXmlNode.Element): Long {
+            var chars = 0L
+            for (v in el.attrs.values) chars += v.length
+            var sum = 1 + chars / WEIGHT_CHARS
+            for (c in el.children) sum += if (c is KiteXmlNode.Element) weightOf(c) else 1
+            return sum
+        }
 
         /** The clips that become groups, one in the other. More of them become one mask. */
         private const val MAX_CLIPS = 4

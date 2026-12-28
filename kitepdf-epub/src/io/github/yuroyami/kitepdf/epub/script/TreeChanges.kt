@@ -139,6 +139,15 @@ internal class TreeChanges(private val dom: ScriptDom) {
         return made to taken.size
     }
 
+    /** About how many bytes the records, the ranges and the node iterators hold. */
+    fun bytes(): Long {
+        var sum = (live.size * 2L + iterators.size + registrations.size) * ScriptMemory.HANDLE
+        for (lists in listOf(records.values, batches.values)) for (list in lists) for (r in list) {
+            sum += ScriptMemory.RECORD + ScriptMemory.of(r.oldValue.orEmpty()) + (r.added.size + r.removed.size) * 8L
+        }
+        return sum
+    }
+
     /** The record number [index] of [batch]. */
     fun record(batch: Int, index: Int): Record? = batches[batch]?.getOrNull(index)
 

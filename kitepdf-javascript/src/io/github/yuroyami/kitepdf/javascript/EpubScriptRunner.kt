@@ -42,6 +42,14 @@ public class EpubScriptPolicy(
      * Android heap limit does not count it (#958).
      */
     public val memoryLimitBytes: Long = KiteJsScriptEngine.SCRIPT_MEMORY_LIMIT,
+    /**
+     * About how many bytes the scripts of the book may hold outside their engines, on the heap of
+     * the app: the elements, the text and the attributes they write, what they draw on canvases,
+     * their blobs and their messages. It counts for the whole book, and what a closed chapter keeps
+     * of its scripts counts too. Past it a call that writes throws a `QuotaExceededError` in the script, and
+     * [EpubScriptRunner.failures] says so. Zero means no limit.
+     */
+    public val documentMemoryLimitBytes: Long = 64L * 1024 * 1024,
 ) {
     public companion object {
         /** Scripts never run. */
@@ -133,7 +141,7 @@ public class EpubScriptRunner(
 
     private val lock = KiteLock()
     private val timerListeners = ArrayList<() -> Unit>()
-    private val navigationListeners = ArrayList<(String) -> Unit>()
+    private val navigationListeners = ArrayList<(String, Boolean) -> Unit>()
 
     /** Every script that failed since the runner opened, newest last. */
     public val failures: List<KiteScriptException> get() = session?.failures.orEmpty()
@@ -204,7 +212,9 @@ public class EpubScriptRunner(
         return { lock.withLock { timerListeners.remove(listener) } }
     }
 
-    override fun onNavigate(listener: (href: String) -> Unit): () -> Unit {
+    override fun onNavigate(listener: (href: String) -> Unit): () -> Unit = onNavigationRequest { href, _ -> listener(href) }
+
+    override fun onNavigationRequest(listener: (href: String, byReader: Boolean) -> Unit): () -> Unit {
         lock.withLock { navigationListeners.add(listener) }
         return { lock.withLock { navigationListeners.remove(listener) } }
     }
@@ -288,10 +298,11 @@ public class EpubScriptRunner(
         clock = ::now,
         instanceKey = instanceKey,
         fontOutlines = fontOutlines,
+        documentMemoryLimitBytes = policy.documentMemoryLimitBytes,
         liveChapters = if (scriptThread.value.isOwnThread || !KiteJsScriptEngine.oneEnginePerThread) LIVE_CHAPTERS else 1,
     ).also { made ->
         made.onTimersChanged { lock.withLock { timerListeners.toList() }.forEach { it() } }
-        made.onNavigate { href -> lock.withLock { navigationListeners.toList() }.forEach { it(href) } }
+        made.onNavigationRequest { href, byReader -> lock.withLock { navigationListeners.toList() }.forEach { it(href, byReader) } }
         session = made
     }
 

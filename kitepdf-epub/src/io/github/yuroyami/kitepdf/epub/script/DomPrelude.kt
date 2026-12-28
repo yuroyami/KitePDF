@@ -185,7 +185,17 @@ var K = (function (host) {
   for (var i = 0; i < names.length; i++) table[names[i]] = host[names[i]];
   var changes = ['insert', 'replace', 'replaceAll', 'remove', 'setText', 'replaceData', 'splitText', 'normalize', 'setHtml', 'insertHtml', 'write',
     'setAttr', 'setAttrNS', 'removeAttr', 'removeAttrNS'];
+  // What a script writes outside its engine has a limit for the whole book, and a call past it writes nothing.
+  function limited(f, name) {
+    return function () {
+      var r = ReflectApply(f, undefined, arguments);
+      if (r === '\u0000quota') throw new QuotaExceededError("The scripts of the book hold more memory outside their engine than the app allows.");
+      return r;
+    };
+  }
   for (var c = 0; c < changes.length; c++) table[changes[c]] = changing(host[changes[c]]);
+  var writes = host.writes();
+  for (var w = 0; w < writes.length; w++) table[writes[w]] = limited(table[writes[w]]);
   return ObjectFreeze(table);
 })(global.__kite);
 delete global.__kite;

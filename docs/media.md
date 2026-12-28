@@ -97,6 +97,8 @@ A source can name an `https` URL instead of a file in the book. A request to tha
 pageOverlay = { KiteMediaOverlay(allowRemote = true) }
 ```
 
+In a book whose scripts run, a source that only a script names does not play, unless `EpubSettings.remoteResourcesFromScripts` is set (see [Resources on the web](epub.md#resources-on-the-web)).
+
 A source with any other scheme never plays. Someone on the network can watch and change a plain `http` stream, and a `file` URL would reach files on the device, which EPUB Reading Systems 3.3 does not allow (sections 3.3 and 3.5).
 
 The file of a subtitle or caption track follows the same rules as a source.

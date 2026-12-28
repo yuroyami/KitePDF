@@ -264,7 +264,7 @@ A `PdfScriptHandler` of your own gets typed choices through `choiceKeystroke` an
 The viewer runs the scripts of a chapter when the reader first gets to it:
 
 - A tap on a page goes to the scripts first, as a `click` on the element under it. The viewer follows a link there only when no script prevented the click.
-- A change of `location` that a script asks for goes the same way as a tapped link, through `onLinkTap`.
+- A change of `location` that a script asks for goes the same way as a tapped link, through `onLinkTap`. When the reader did not tap for it, the link has `fromScript` set, and the viewer always asks before it opens an address outside the book, once until the next tap.
 - The viewer runs the timers that the scripts set.
 - When a script changes its chapter, the viewer lays the chapter out again, counts its pages again and draws the pages that changed.
 - A tap on a text field or on its label gives the field the focus and opens the keyboard. A ring shows which field has it. The book gets `input` for each change that the reader types and `change` when the field loses the focus, and the field shows what the scripts leave in it. Scripts get no key events, and the page draws no caret.
@@ -283,6 +283,8 @@ The `suspend` event methods, such as `runAction`, `keystroke`, `pumpTimers` and 
 `close()` can be called on any thread, also on the one that a callback waits for, such as the UI thread that shows an `onAlert` dialog. While a call of the runner is running, `close()` returns at once: the running script stops at its next check, and the engine closes when the call ends. Otherwise it waits at most a second for the engine to close. A script that sits in one long built-in call holds its thread until the call returns, and `close()` does not wait for it.
 
 Each engine may allocate at most `memoryLimitBytes` of its policy, `PdfScriptPolicy` or `EpubScriptPolicy`: 64 MiB by default, and 512 MiB under `PdfScriptPolicy.LONG_RUNNING` for a compiled program's heap. Past it the allocation fails and the script gets an error. A book has an engine for each live chapter and each scripted frame, at most eight chapters at a time, so its scripts hold about eight times the limit at most. The memory is native, so a JVM or Android heap limit does not count it.
+
+What the scripts of a book write is not in the engine but on the heap of the app: elements, text, attributes, canvas drawings, blobs and messages. `EpubScriptPolicy.documentMemoryLimitBytes` limits it to about 64 MiB for the whole book. Past it, a call that writes throws a `QuotaExceededError` in the script, and `failures` says so. A script that removes what it made can go on.
 
 `PdfFormState` can be read and written from two threads, because the scripts write it and the viewer reads it.
 
@@ -446,7 +448,7 @@ When a script changes its chapter, the chapter lays out again from the changed t
 - Text uses the metrics of the standard fonts, so `measureText` is near the value of a browser but not equal to it.
 - `ImageData`, `createImageData`, `getImageData` and `putImageData` read and write pixels, in `rgba-unorm8` or `rgba-float16`, and in sRGB or Display P3. The pixels come from `KiteRasterCanvas`, a rasterizer in plain Kotlin, so they are the same on every target. They keep each color multiplied by its alpha in 8 bits, so a value that a script writes reads back rounded as in Chromium.
 - `toDataURL` and `toBlob` make a PNG, or a JPEG or a WebP when the script asks for one. Any other type makes a PNG.
-- A canvas whose drawings with operations such as `lighter` or `xor` nest too deep becomes one image, so it then draws as pixels and not as shapes.
+- A canvas becomes one image, and then draws as pixels and not as shapes, when it holds more than about 4,000 drawings, or when drawings with operations such as `lighter` or `xor` nest too deep. A canvas that a script draws over for several frames and never clears does so sooner. `clearRect` or an opaque `fillRect` over the whole canvas starts it again.
 - Text reads back, and stays when a canvas becomes one image, only when the host passes `fontOutlines` to `EpubScriptRunner`, for example the outlines of the canvas that the app draws with. Without it, text reads back blank, but the page still shows it.
 - An `<img>` loads its picture as in a browser. Setting `src` makes it pending, and a later task fires `load` with its natural size, or `error` for a file that is missing or does not decode. The images of a chapter load before the `load` event of the window. `decode()` waits for the load. A canvas draws nothing of an image that has not loaded.
 
@@ -459,7 +461,7 @@ When a script changes its chapter, the chapter lays out again from the changed t
 - The element that the fragment names matches `:target` from the moment the chapter is parsed.
 - A move to another fragment of the chapter fires `popstate` at once and `hashchange` as a task. A link that the reader follows makes such a move, and so does a script that sets `location.hash` or clicks a link.
 - Nothing reaches outside the book. There is no `fetch` and no `XMLHttpRequest`.
-- A change of `location`, `window.open` and a click of a script on a link go to the listeners of `onNavigate`, as a zip path and its fragment.
+- A change of `location`, `window.open` and a click of a script on a link go to the listeners of `onNavigate`, as a zip path and its fragment. The listeners of `onNavigationRequest` also get whether the script asked while it handled something the reader did. Ask the reader before you open an outside address that a script asked for on its own.
 - `alert`, `confirm` and `prompt` go to `onConsole` and answer as if the reader dismissed them.
 
 **Web APIs**

@@ -733,7 +733,7 @@ The position is the first visible page, which can differ from the page that the 
 
 ## Link taps
 
-Every link that the reader taps goes to `onLinkTap` first, in every format. The callback runs before the viewer does anything. Return `true` to stop the viewer, for example after you open a web address or show a note in a popup. Return `false`, or pass no callback, and the viewer does what the link asks where it can:
+Every link that the reader taps, and every address that a script of the document opens, goes to `onLinkTap` first, in every format. The callback runs before the viewer does anything. Return `true` to stop the viewer, for example after you open a web address or show a note in a popup. Return `false`, or pass no callback, and the viewer does what the link asks where it can:
 
 - A link inside the document moves the view to its target. A PDF link to a place on a page (such as `/XYZ` or `/FitH`) brings that place to the top of the viewport at the reader's zoom. A vertical `Continuous` strip scrolls there, while a horizontal strip and a pager pan across the page as far as the page allows. A pager that resets its zoom on a page turn shows the whole page. An XPS or SVG link does the same with the element that it names.
 - A PDF link that names a page turn (NextPage, PrevPage, FirstPage or LastPage) turns the page.
@@ -745,14 +745,14 @@ Every link that the reader taps goes to `onLinkTap` first, in every format. The 
 `KiteDocLayout.SinglePage` cannot move, so there a link inside the document goes on to `onTap` too. A screen reader that activates a link goes through the same callback as a finger.
 
 !!! warning
-    A document can name any scheme, such as `file:`, `intent:` or `javascript:`. Open only the schemes that you trust.
+    A document can name any scheme, such as `file:`, `intent:` or `javascript:`. Open only the schemes that you trust. When `fromScript` is true, a script asked and the reader did not tap: return `false` for an outside address, and the viewer asks the reader.
 
 ```kotlin
 KiteDocView(
     state = state,
     onLinkTap = { link ->
         val uri = link.uri
-        if (uri != null && (uri.startsWith("https://") || uri.startsWith("http://"))) {
+        if (!link.fromScript && uri != null && (uri.startsWith("https://") || uri.startsWith("http://"))) {
             openInBrowser(uri)
             true
         } else {
@@ -806,7 +806,7 @@ KiteDocView(
 )
 ```
 
-With `externalLinks = null`, the viewer opens no address. The question takes its words from `LocalKiteViewerStrings` (`openLinkQuestion`, `openLink` and `cancel`). To ask in your own way, take the link in `onLinkTap` and return `true`.
+Also with `askFirst = false`, the viewer asks about an address that a script opens without a tap, and only once until the reader taps again. With `externalLinks = null`, the viewer opens no address. The question takes its words from `LocalKiteViewerStrings` (`openLinkQuestion`, `openLink` and `cancel`). To ask in your own way, take the link in `onLinkTap` and return `true`.
 
 ### Notes in place
 

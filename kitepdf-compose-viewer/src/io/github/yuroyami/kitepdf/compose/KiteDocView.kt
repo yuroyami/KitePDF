@@ -439,8 +439,8 @@ public fun KiteDocView(
         withContext(scriptLane) { scriptCall("attach", Unit) { handler.attach(book) } }
         backOnComposeThread()
         preparedEpubScripts = handler
-        val stop = handler.onNavigate { href ->
-            tapScope.launch { followOverlayLink(state, tapScope, currentLinkTap, state.currentPage, href, KiteRectangle(0.0, 0.0, 0.0, 0.0)) }
+        val stop = handler.onNavigationRequest { href, byReader ->
+            tapScope.launch { followOverlayLink(state, tapScope, currentLinkTap, state.currentPage, href, KiteRectangle(0.0, 0.0, 0.0, 0.0), fromScript = !byReader) }
         }
         try {
             backOnComposeThread()
@@ -465,6 +465,7 @@ public fun KiteDocView(
         }
         { offset ->
             state.clearSelection()
+            state.scriptLinkAsked = false
             val scripted = scriptedTap(state, currentEpubScripts, offset)
             if (scripted == null) {
                 state.closeBookControl()
@@ -778,14 +779,15 @@ internal fun followOverlayLink(
     pageIndex: Int,
     href: String,
     rect: KiteRectangle,
+    fromScript: Boolean = false,
 ): Boolean {
     // A book resolves the href to a place in it (#693).
     if (state.document.resolvesHrefs && state.pageAt(pageIndex) != null) {
-        return followHref(state, scope, onLinkTap, pageIndex, href, KiteLinkKind.LINK, rect)
+        return followHref(state, scope, onLinkTap, pageIndex, href, KiteLinkKind.LINK, rect, fromScript)
     }
     // Another page has no paths of its own to resolve, so only an address goes to the host.
     val link = io.github.yuroyami.kitepdf.core.KiteLink(rect, uri = href.takeIf { hasScheme(it) })
-    return onLinkTap?.invoke(KiteLinkAction.Plain(link, pageIndex)) == true || state.offerExternalLink(link.uri)
+    return onLinkTap?.invoke(KiteLinkAction.Plain(link, pageIndex, fromScript = fromScript)) == true || state.offerExternalLink(link.uri, fromScript)
 }
 
 /**
@@ -2923,12 +2925,13 @@ private fun followHref(
     href: String,
     kind: KiteLinkKind,
     rect: KiteRectangle,
+    fromScript: Boolean = false,
 ): Boolean {
     val target = if (hasScheme(href)) null else state.document.bookmarkOf(href)
     val navigates = target != null && state.canNavigate
-    val action = KiteLinkAction.Epub(href, kind, pageIndex, rect, target, navigates)
+    val action = KiteLinkAction.Epub(href, kind, pageIndex, rect, target, navigates, fromScript)
     if (onLinkTap?.invoke(action) == true) return true
-    if (target == null) return state.offerExternalLink(action.uri)
+    if (target == null) return state.offerExternalLink(action.uri, fromScript)
     if (!navigates) return false
     scope.launch { state.scrollTo(target, animate = true) }
     return true

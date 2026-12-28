@@ -21,10 +21,12 @@ final enum class io.github.yuroyami.kitepdf.javascript/PdfDocumentEvent : kotlin
 }
 
 final class io.github.yuroyami.kitepdf.javascript/EpubScriptPolicy { // io.github.yuroyami.kitepdf.javascript/EpubScriptPolicy|null[0]
-    constructor <init>(kotlin/Boolean = ..., kotlin/Long = ..., kotlin/Int = ..., kotlin/Long = ...) // io.github.yuroyami.kitepdf.javascript/EpubScriptPolicy.<init>|<init>(kotlin.Boolean;kotlin.Long;kotlin.Int;kotlin.Long){}[0]
+    constructor <init>(kotlin/Boolean = ..., kotlin/Long = ..., kotlin/Int = ..., kotlin/Long = ..., kotlin/Long = ...) // io.github.yuroyami.kitepdf.javascript/EpubScriptPolicy.<init>|<init>(kotlin.Boolean;kotlin.Long;kotlin.Int;kotlin.Long;kotlin.Long){}[0]
 
     final val budgetMillis // io.github.yuroyami.kitepdf.javascript/EpubScriptPolicy.budgetMillis|{}budgetMillis[0]
         final fun <get-budgetMillis>(): kotlin/Long // io.github.yuroyami.kitepdf.javascript/EpubScriptPolicy.budgetMillis.<get-budgetMillis>|<get-budgetMillis>(){}[0]
+    final val documentMemoryLimitBytes // io.github.yuroyami.kitepdf.javascript/EpubScriptPolicy.documentMemoryLimitBytes|{}documentMemoryLimitBytes[0]
+        final fun <get-documentMemoryLimitBytes>(): kotlin/Long // io.github.yuroyami.kitepdf.javascript/EpubScriptPolicy.documentMemoryLimitBytes.<get-documentMemoryLimitBytes>|<get-documentMemoryLimitBytes>(){}[0]
     final val enabled // io.github.yuroyami.kitepdf.javascript/EpubScriptPolicy.enabled|{}enabled[0]
         final fun <get-enabled>(): kotlin/Boolean // io.github.yuroyami.kitepdf.javascript/EpubScriptPolicy.enabled.<get-enabled>|<get-enabled>(){}[0]
     final val instructionBudget // io.github.yuroyami.kitepdf.javascript/EpubScriptPolicy.instructionBudget|{}instructionBudget[0]
@@ -53,6 +55,7 @@ final class io.github.yuroyami.kitepdf.javascript/EpubScriptRunner : io.github.y
 
     final fun close() // io.github.yuroyami.kitepdf.javascript/EpubScriptRunner.close|close(){}[0]
     final fun onNavigate(kotlin/Function1<kotlin/String, kotlin/Unit>): kotlin/Function0<kotlin/Unit> // io.github.yuroyami.kitepdf.javascript/EpubScriptRunner.onNavigate|onNavigate(kotlin.Function1<kotlin.String,kotlin.Unit>){}[0]
+    final fun onNavigationRequest(kotlin/Function2<kotlin/String, kotlin/Boolean, kotlin/Unit>): kotlin/Function0<kotlin/Unit> // io.github.yuroyami.kitepdf.javascript/EpubScriptRunner.onNavigationRequest|onNavigationRequest(kotlin.Function2<kotlin.String,kotlin.Boolean,kotlin.Unit>){}[0]
     final fun onTimersChanged(kotlin/Function0<kotlin/Unit>): kotlin/Function0<kotlin/Unit> // io.github.yuroyami.kitepdf.javascript/EpubScriptRunner.onTimersChanged|onTimersChanged(kotlin.Function0<kotlin.Unit>){}[0]
     final suspend fun attach(io.github.yuroyami.kitepdf.core/KiteDocument) // io.github.yuroyami.kitepdf.javascript/EpubScriptRunner.attach|attach(io.github.yuroyami.kitepdf.core.KiteDocument){}[0]
     final suspend fun blurControl(kotlin/String) // io.github.yuroyami.kitepdf.javascript/EpubScriptRunner.blurControl|blurControl(kotlin.String){}[0]
@@ -233,6 +236,7 @@ final class io.github.yuroyami.kitepdf.javascript/SvgScriptRunner : io.github.yu
 
     final fun close() // io.github.yuroyami.kitepdf.javascript/SvgScriptRunner.close|close(){}[0]
     final fun onNavigate(kotlin/Function1<kotlin/String, kotlin/Unit>): kotlin/Function0<kotlin/Unit> // io.github.yuroyami.kitepdf.javascript/SvgScriptRunner.onNavigate|onNavigate(kotlin.Function1<kotlin.String,kotlin.Unit>){}[0]
+    final fun onNavigationRequest(kotlin/Function2<kotlin/String, kotlin/Boolean, kotlin/Unit>): kotlin/Function0<kotlin/Unit> // io.github.yuroyami.kitepdf.javascript/SvgScriptRunner.onNavigationRequest|onNavigationRequest(kotlin.Function2<kotlin.String,kotlin.Boolean,kotlin.Unit>){}[0]
     final fun onTimersChanged(kotlin/Function0<kotlin/Unit>): kotlin/Function0<kotlin/Unit> // io.github.yuroyami.kitepdf.javascript/SvgScriptRunner.onTimersChanged|onTimersChanged(kotlin.Function0<kotlin.Unit>){}[0]
     final suspend fun chapterOpened(kotlin/Int) // io.github.yuroyami.kitepdf.javascript/SvgScriptRunner.chapterOpened|chapterOpened(kotlin.Int){}[0]
     final suspend fun prepare() // io.github.yuroyami.kitepdf.javascript/SvgScriptRunner.prepare|prepare(){}[0]

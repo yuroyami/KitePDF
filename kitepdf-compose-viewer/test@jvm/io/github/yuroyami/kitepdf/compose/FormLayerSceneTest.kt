@@ -61,7 +61,7 @@ class FormLayerSceneTest {
     private class FakeScripts(document: PdfDocument) : PdfScriptHandler {
         override val formState: PdfFormState = PdfFormState(document)
         val events = mutableListOf<String>()
-        var ticks = 0
+        @Volatile var ticks = 0
         private var timerDue: Long? = null
 
         override suspend fun documentOpened() { events.add("open") }
@@ -98,9 +98,11 @@ class FormLayerSceneTest {
         override suspend fun pumpTimers(nowMillis: Long): Long? {
             val due = timerDue ?: return null
             if (nowMillis < due) return due - nowMillis
-            ticks++
-            formState.setValue("out", "tick $ticks")
-            timerDue = if (ticks < 3) nowMillis + 10 else null
+            val tick = ticks + 1
+            formState.setValue("out", "tick $tick")
+            timerDue = if (tick < 3) nowMillis + 10 else null
+            // The test waits for the count on another thread, so it changes last.
+            ticks = tick
             return timerDue?.minus(nowMillis)
         }
     }

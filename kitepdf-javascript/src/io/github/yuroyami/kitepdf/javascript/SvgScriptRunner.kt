@@ -72,6 +72,8 @@ public class SvgScriptRunner(
 
     override fun onNavigate(listener: (href: String) -> Unit): () -> Unit = runner.onNavigate(listener)
 
+    override fun onNavigationRequest(listener: (href: String, byReader: Boolean) -> Unit): () -> Unit = runner.onNavigationRequest(listener)
+
     /** Stops the scripts and closes their engine. The page keeps what they made of it. Safe to call twice and from any thread. */
     override fun close() {
         runner.close()

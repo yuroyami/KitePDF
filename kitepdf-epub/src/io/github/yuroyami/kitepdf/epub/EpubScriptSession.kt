@@ -36,6 +36,7 @@ import io.github.yuroyami.kitepdf.epub.script.FormControls
 import io.github.yuroyami.kitepdf.epub.script.RenderedText
 import io.github.yuroyami.kitepdf.epub.script.ScriptCascade
 import io.github.yuroyami.kitepdf.epub.script.ScriptDom
+import io.github.yuroyami.kitepdf.epub.script.ScriptMemory
 import io.github.yuroyami.kitepdf.epub.script.ScriptModules
 import io.github.yuroyami.kitepdf.epub.script.SvgHost
 import io.github.yuroyami.kitepdf.epub.script.SvgPlace
@@ -111,6 +112,11 @@ import kotlin.math.roundToLong
  * @param fontOutlines the outline of a run of text in a host font, in glyph space as
  *   `KiteCanvas.hostGlyphOutline` answers it. A canvas's
  *   `getImageData` and `toDataURL` draw text with it. Without it, text reads back as blank.
+ * @param documentMemoryLimitBytes about how many bytes the scripts of the book may hold outside
+ *   their engines: the elements, the text and the attributes they write, what they draw on
+ *   canvases, their blobs and their messages. It counts for the book, so what a closed chapter
+ *   keeps of its scripts counts too. Past it a call that writes throws a `QuotaExceededError` in the
+ *   script, and [failures] says so. Zero means no limit.
  */
 public class EpubScriptSession(
     document: EpubDocument,
@@ -120,6 +126,7 @@ public class EpubScriptSession(
     public val liveChapters: Int = Int.MAX_VALUE,
     instanceKey: String? = null,
     private val fontOutlines: ((text: String, font: FontSpec) -> KitePath?)? = null,
+    documentMemoryLimitBytes: Long = ScriptMemory.DEFAULT_LIMIT,
 ) : EpubScriptHandler, AutoCloseable {
 
     init {
@@ -158,7 +165,10 @@ public class EpubScriptSession(
 
     private val lock = KiteLock()
     private val timerListeners = ArrayList<() -> Unit>()
-    private val navigationListeners = ArrayList<(String) -> Unit>()
+    private val navigationListeners = ArrayList<(String, Boolean) -> Unit>()
+
+    /** True while a script handles what the reader did, until it opens an address outside the book. */
+    private var readerActs = false
 
     /**
      * The book's origin, the same in each chapter and another for another book (#500): a host
@@ -169,6 +179,9 @@ public class EpubScriptSession(
 
     /** `localStorage` and `sessionStorage`, one each for the whole book. */
     private val stores = mapOf("local" to LinkedHashMap<String, String>(), "session" to LinkedHashMap<String, String>())
+
+    /** What the scripts hold outside their engines (`documentMemoryLimitBytes`). */
+    private val memory = ScriptMemory(documentMemoryLimitBytes, document.scriptLeftovers)
 
     /** The UTF-16 code units of the keys and values of each store, against [STORAGE_QUOTA] (#957). */
     private val storeSizes = HashMap<String, Long>()
@@ -260,7 +273,7 @@ public class EpubScriptSession(
         val target = hit ?: scripts.dom.root.children.firstOrNull { it is KiteXmlNode.Element } ?: scripts.dom.root
         leaveFor(scripts)
         // A link to an animation begins it, so the viewer has nothing to follow (#1378).
-        val prevented = scripts.steps("tap", "__kite_tap(${scripts.dom.idOf(target)}, $x, $y)") == "true" ||
+        val prevented = byReader { scripts.steps("tap", "__kite_tap(${scripts.dom.idOf(target)}, $x, $y)") } == "true" ||
             (target as? KiteXmlNode.Element)?.let(scripts.motion::follow) == true
         scripts.commit()
         settle()
@@ -302,7 +315,7 @@ public class EpubScriptSession(
         val scripts = liveTapped() ?: return null
         if (scripts.focusedControl()?.key != key) return null
         scripts.given = given
-        try { scripts.steps(what, entry) } finally { scripts.given = null }
+        try { if (given == null) scripts.steps(what, entry) else byReader { scripts.steps(what, entry) } } finally { scripts.given = null }
         scripts.commit()
         settle()
         return liveTapped()?.focusedControl()?.takeIf { it.key == key }
@@ -329,7 +342,9 @@ public class EpubScriptSession(
         return { lock.withLock { timerListeners.remove(listener) } }
     }
 
-    override fun onNavigate(listener: (href: String) -> Unit): () -> Unit {
+    override fun onNavigate(listener: (href: String) -> Unit): () -> Unit = onNavigationRequest { href, _ -> listener(href) }
+
+    override fun onNavigationRequest(listener: (href: String, byReader: Boolean) -> Unit): () -> Unit {
         lock.withLock { navigationListeners.add(listener) }
         return { lock.withLock { navigationListeners.remove(listener) } }
     }
@@ -353,6 +368,7 @@ public class EpubScriptSession(
     override fun close() {
         if (closed) return
         closed = true
+        refusals?.invoke()
         for (windows in chapters.values) windows.close()
         chapters.clear()
         deliveries.clear()
@@ -489,13 +505,20 @@ public class EpubScriptSession(
         return depth
     }
 
+    /** Stops the listening for remote addresses that the book does not name, from the first window on. */
+    private var refusals: (() -> Unit)? = null
+
     private fun recordFailure(failure: KiteScriptException) {
         // A message is cut, and the cause, which holds the engine's value, is not kept, so 100
         // failures of a megabyte each cannot hold 200 MB (#960).
         val message = failure.message.orEmpty()
-        failureList.add(KiteScriptException(if (message.length > MAX_FAILURE_MESSAGE) message.take(MAX_FAILURE_MESSAGE) + "..." else message))
-        if (failureList.size > MAX_FAILURES) failureList.removeAt(0)
-        failureCopy = failureList.toList()
+        val kept = KiteScriptException(if (message.length > MAX_FAILURE_MESSAGE) message.take(MAX_FAILURE_MESSAGE) + "..." else message)
+        // A paint of the page on another thread records the remote address that it does not load.
+        lock.withLock {
+            failureList.add(kept)
+            if (failureList.size > MAX_FAILURES) failureList.removeAt(0)
+            failureCopy = failureList.toList()
+        }
     }
 
     private fun timersChanged() {
@@ -503,8 +526,17 @@ public class EpubScriptSession(
         lock.withLock { timerListeners.toList() }.forEach { it() }
     }
 
+    /** Runs [block], the scripts' answer to something the reader did. */
+    private inline fun <T> byReader(block: () -> T): T {
+        readerActs = true
+        try { return block() } finally { readerActs = false }
+    }
+
     private fun navigate(href: String) {
-        lock.withLock { navigationListeners.toList() }.forEach { it(href) }
+        val byReader = readerActs
+        // One tap opens one address outside the book, as a browser uses up the activation of a click.
+        if (LINK_SCHEME.containsMatchIn(href)) readerActs = false
+        lock.withLock { navigationListeners.toList() }.forEach { it(href, byReader) }
     }
 
     /**
@@ -527,6 +559,9 @@ public class EpubScriptSession(
 
         /** Null when it would not open, so nothing runs here. */
         private val opened: KiteScriptEngine? = try {
+            if (refusals == null) refusals = document.scriptsStart { url ->
+                recordFailure(KiteScriptException("$url is outside the book, and only a script names it, so it does not load"))
+            }
             engineFor(chapter)
         } catch (failure: Throwable) {
             // A QuickJS library that does not load throws an Error, UnsatisfiedLinkError or
@@ -737,7 +772,23 @@ public class EpubScriptSession(
             images = document.canvasImages,
             load = { href -> document.svgResource(dir, href, chapter) },
             fontOutlines = fontOutlines,
+            take = ::take,
         )
+
+        /** Asks for [bytes] more for the scripts, and tells of the limit when they may not have them. */
+        private fun take(bytes: Long): Boolean {
+            if (bytes <= 0) return true
+            val full = memory.isFull
+            if (memory.take(bytes)) return true
+            if (!full) recordFailure(KiteScriptException("$label: the scripts of the book hold more than ${memory.limit} bytes outside their engines, the limit of the app"))
+            return false
+        }
+
+        /** What this window holds, for [memory]. */
+        private val held = ScriptMemory.Window {
+            dom.bytes() + canvases.bytes() + document.blobUrls.bytesOf(blobKey) + imageSizes.keys.sumOf { ScriptMemory.of(it) } +
+                deliveries.sumOf { if (it.source == windowId) ScriptMemory.HANDLE + ScriptMemory.of(it.text) else 0L }
+        }
 
         /** The SVG elements of the live tree: their boxes, matrices and lengths, and which one is at a point (#1377). */
         val svg = SvgHost(
@@ -1020,6 +1071,8 @@ public class EpubScriptSession(
             if (holdsTree) { holdsTree = false; document.holdTree(chapter, false) }
             runCatching { opened?.close() }
             document.blobUrls.closeChapter(blobKey)
+            canvases.release()
+            memory.close(held)?.let { document.scriptLeftovers.leave(path, it) }
         }
 
         /** Runs the document's scripts, then [beforeLoad], then the load event. */
@@ -1044,6 +1097,8 @@ public class EpubScriptSession(
                 commit()
                 return
             }
+            document.scriptLeftovers.reopen(path)
+            memory.open(held)
             // Scripts run here, so `noscript` content does not show, as in a browser that runs them.
             for (noscript in elementsIn(dom.root, "noscript")) dom.remove(null, noscript)
             // A parser makes an element when it reaches its start tag, and a handler attribute takes
@@ -1228,7 +1283,6 @@ public class EpubScriptSession(
 
         private fun bind() {
             engine.moduleLoader = modules
-            fun def(name: String, function: (List<Any?>) -> Any?) = engine.defineFunction("__kite.$name", function)
             fun node(args: List<Any?>, i: Int): KiteXmlNode? = (args.getOrNull(i) as? Double)?.let { dom.node(it.toInt()) }
             fun element(args: List<Any?>, i: Int): KiteXmlNode.Element? = node(args, i) as? KiteXmlNode.Element
             fun string(args: List<Any?>, i: Int): String = args.getOrNull(i)?.toString().orEmpty()
@@ -1238,6 +1292,25 @@ public class EpubScriptSession(
             fun flat(a: ScriptDom.Attribute): List<String> = listOf(a.namespace.orEmpty(), a.prefix.orEmpty(), a.localName, a.value)
             fun id(node: KiteXmlNode?): Int? = node?.let(dom::idOf)
 
+            // What each call that writes is about to make the scripts hold: the text it is given and the nodes that it makes.
+            fun texts(args: List<Any?>): Long = args.sumOf { if (it is String) ScriptMemory.of(it) else 0L } + ScriptMemory.HANDLE
+            fun nodes(args: List<Any?>): Long = texts(args) + ScriptMemory.ELEMENT
+            fun markup(args: List<Any?>): Long = texts(args) + args.sumOf { a -> if (a is String) a.count { it == '<' } * ScriptMemory.ELEMENT else 0L }
+            val costs = HashMap<String, (List<Any?>) -> Long>()
+            for (name in listOf("setAttr", "setAttrNS", "setText", "setState", "splitText", "post", "portPost", "portRoute", "observe", "newWalk", "newRange")) costs[name] = ::texts
+            for (name in listOf("create", "createDocument", "createText", "createComment", "createDoctype", "createInstruction", "createCdata", "createFragment")) costs[name] = ::nodes
+            for (name in listOf("setHtml", "insertHtml", "write", "parseDocument", "parseFragment")) costs[name] = ::markup
+            // An observer keeps the text that was there.
+            costs["replaceData"] = { args -> texts(args) + if (dom.changes.observed) node(args, 0)?.let(dom::bytesOf) ?: 0L else 0L }
+            costs["clone"] = { args -> node(args, 0)?.let { if (args.getOrNull(1) == true) dom.bytesUnder(it) else dom.bytesOf(it) } ?: 0L }
+            costs["blobUrl"] = { args -> ScriptMemory.HANDLE + bytes(args, 0).size }
+            costs["imageSize"] = { args -> element(args, 0)?.let { el -> ScriptMemory.of(dom.attr(el, "src").orEmpty()) } ?: 0L }
+            fun def(name: String, function: (List<Any?>) -> Any?) {
+                val cost = costs[name]
+                engine.defineFunction("__kite.$name", if (cost == null) function else { args -> if (take(cost(args))) function(args) else ScriptMemory.REFUSED })
+            }
+            // The canvas counts for itself. These names are the calls that can answer that the limit refused them.
+            def("writes") { costs.keys.toList() + "cv" }
             def("root") { dom.idOf(dom.root) }
             def("version") { dom.treeVersion.toDouble() }
             def("stateVersion") { dom.version.toDouble() }
@@ -1882,6 +1955,9 @@ public class EpubScriptSession(
     public companion object {
         /** The HTML elements whose content comes from outside, which have a size also when they are inline (#1249). */
         private val REPLACED = setOf("audio", "button", "canvas", "embed", "iframe", "img", "input", "object", "select", "textarea", "video")
+
+        /** An address with a scheme, which leads out of the book. */
+        private val LINK_SCHEME = Regex("^[a-zA-Z][a-zA-Z0-9+.-]*:")
 
         /** How many failures [failures] keeps. */
         public const val MAX_FAILURES: Int = 100

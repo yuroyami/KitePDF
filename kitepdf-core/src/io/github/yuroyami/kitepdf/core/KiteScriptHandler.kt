@@ -102,4 +102,14 @@ public interface KiteScriptHandler {
      * listening.
      */
     public fun onNavigate(listener: (href: String) -> Unit): () -> Unit = {}
+
+    /**
+     * Calls [listener] as [onNavigate] does, and says with `byReader` whether the script asked while it
+     * handled something the reader did, such as a tap. A timer or a script that runs as its chapter
+     * opens is not that, and neither is a second address outside the document from one tap. A viewer
+     * opens no such address before it asks the reader, since the address can carry what the script knows.
+     *
+     * A handler that only has [onNavigate] cannot tell, so its requests all count as the script's own.
+     */
+    public fun onNavigationRequest(listener: (href: String, byReader: Boolean) -> Unit): () -> Unit = onNavigate { listener(it, false) }
 }

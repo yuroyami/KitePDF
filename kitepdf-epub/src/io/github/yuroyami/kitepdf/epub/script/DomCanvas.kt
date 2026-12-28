@@ -12,6 +12,23 @@ internal const val DOM_PRELUDE_CANVAS: String = """/* ---- the 2D context of a c
 var contexts = new WeakMap(), canvasContexts = new Map(), styleObjects = new Map();
 var gradientHandles = new WeakMap(), patternHandles = new WeakMap(), pathHandles = new WeakMap(), metricsData = new WeakMap();
 var pathRegistry = FinalizationRegistryCtor ? new FinalizationRegistryCtor(function (h) { K.cv(-1, 'freePath', h); }) : null;
+/* The host forgets a gradient or a pattern that the script let go. One that is still a style lives on
+   in the state, and the script gets a new object for it. */
+var styleRegistry = FinalizationRegistryCtor ? new FinalizationRegistryCtor(function (h) { MapDelete(styleObjects, h); K.cv(-1, 'freeStyle', h); }) : null;
+function keepStyle(o, handles, h) {
+  WeakMapSet(handles, o, h);
+  if (styleRegistry) RegistryRegister(styleRegistry, o, h);
+  return o;
+}
+function styleObject(canvas, which, kind, h) {
+  var kept = MapGet(styleObjects, h), o = kept && WeakRefCtor ? WeakRefDeref(kept) : kept;
+  if (o !== undefined) return o;
+  h = K.cv(canvas, 'adoptStyle', which);
+  o = kind === 'gradient' ? keepStyle(ObjectCreate(CanvasGradient.prototype), gradientHandles, h) : keepStyle(ObjectCreate(CanvasPattern.prototype), patternHandles, h);
+  noteStyle(h, o);
+  return o;
+}
+function noteStyle(h, o) { MapSet(styleObjects, h, WeakRefCtor ? new WeakRefCtor(o) : o); }
 
 function contextOf(self) {
   var c = self !== null && typeof self === 'object' ? WeakMapGet(contexts, self) : undefined;
@@ -72,14 +89,14 @@ def(C2D, 'imageSmoothingEnabled', function () { return K.cv(contextOf(this).canv
   for (var i = 0; i < names.length; i++) (function (n, which) {
     def(C2D, n, function () {
       var r = K.cv(contextOf(this).canvas, 'getStyle', which);
-      return typeof r === 'string' ? r : MapGet(styleObjects, r[1]);
+      return typeof r === 'string' ? r : styleObject(contextOf(this).canvas, which, r[0], r[1]);
     }, function (v) {
       var c = contextOf(this), h;
       if (v !== null && typeof v === 'object' && (h = WeakMapGet(gradientHandles, v)) !== undefined) {
-        MapSet(styleObjects, h, v);
+        noteStyle(h, v);
         K.cv(c.canvas, 'setStyle', which, 'gradient', h);
       } else if (v !== null && typeof v === 'object' && (h = WeakMapGet(patternHandles, v)) !== undefined) {
-        MapSet(styleObjects, h, v);
+        noteStyle(h, v);
         K.cv(c.canvas, 'setStyle', which, 'pattern', h);
       } else {
         K.cv(c.canvas, 'setStyle', which, 'color', domString(v));
@@ -524,9 +541,7 @@ CanvasGradient.prototype.addColorStop = function addColorStop(offset, color) {
   if (!K.cv(-1, 'stop', h, o, s)) throw new DOMException(what + ": The value provided ('" + s + "') could not be parsed as a color.", 'SyntaxError');
 };
 function newGradient(kind, list) {
-  var g = ObjectCreate(CanvasGradient.prototype);
-  WeakMapSet(gradientHandles, g, K.cv(-1, 'gradient', kind, list[0], list[1], list[2], list[3], list[4], list[5]));
-  return g;
+  return keepStyle(ObjectCreate(CanvasGradient.prototype), gradientHandles, K.cv(-1, 'gradient', kind, list[0], list[1], list[2], list[3], list[4], list[5]));
 }
 C2D.createLinearGradient = function createLinearGradient(x0, y0, x1, y1) {
   contextOf(this);
@@ -571,9 +586,7 @@ C2D.createPattern = function createPattern(image, repetition) {
   }
   var h = canvasAnswer(K.cv(c.canvas, 'pattern', id, r), what);
   if (h == null) return null;
-  var p = ObjectCreate(CanvasPattern.prototype);
-  WeakMapSet(patternHandles, p, h);
-  return p;
+  return keepStyle(ObjectCreate(CanvasPattern.prototype), patternHandles, h);
 };
 
 /* ---- TextMetrics ---- */

@@ -11,6 +11,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - `PdfEditor.redactHits` redacts what a search found. `PdfPage.displayToPage` and `pageToDisplay` convert a rectangle
   between display space, which a search hit counts in, and the user space of the page, which the editor counts in.
+- `EpubScriptPolicy.documentMemoryLimitBytes` limits what the scripts of a book hold on the heap of the app, 64 MiB by
+  default. A script that asks for more gets a `QuotaExceededError`.
+- `KiteLinkAction.fromScript` and `KiteScriptHandler.onNavigationRequest` tell an address that a script opens on its own
+  from one that the reader tapped.
+- `EpubSettings.remoteResourcesFromScripts` lets the scripts of a book load from any address.
+
+### Changed
+
+- Once the scripts of a book run, only the web addresses that the files of the book name load through `resourceFetcher`
+  or a media overlay.
+- The viewer always asks before it opens an outside address that a script opens without a tap.
+- A canvas of a book with thousands of drawings becomes one image.
 
 ### Fixed
 
@@ -21,6 +33,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Damaged PDF, FDF, ICC and Type 1 data opens and draws in time, and a Lab colour with a reversed range draws.
 - `AwtCanvas` draws a curve that leads far off the page in time, and an SVG path that does not start with a move draws
   nothing.
+- A chapter of an EPUB holds the files of its PNG, GIF, WebP and other images, and the pixels of the ones drawn last.
 - The decoded content and text that the pages of a PDF keep have a limit of 16 MB.
 - A Tibetan mark that the font splits into two parts stands under the mark before it again, not on the letter (#1474).
 - A line of a book breaks at a `<wbr>` (#1472).

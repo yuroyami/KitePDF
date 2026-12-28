@@ -877,6 +877,9 @@ public class KiteDocViewState(
     /** The address that the view asks the reader about before it opens it, or null (#519). */
     internal var pendingExternalLink: String? by mutableStateOf(null)
 
+    /** Whether a script had the reader asked about an address since the reader last tapped the page. */
+    internal var scriptLinkAsked = false
+
     /**
      * The handler whose document open scripts already ran for this state, so a view that leaves
      * and comes back does not run them again (#365). Written on the script lane.

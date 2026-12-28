@@ -29,6 +29,11 @@ internal class CanvasImages {
     /** How many images [owner] holds. */
     fun count(owner: String): Int = lock.withLock { images.keys.count { it.startsWith(owner) } }
 
+    /** About how many bytes the images of [owner] hold. */
+    fun bytes(owner: String): Long = lock.withLock {
+        images.entries.sumOf { (href, image) -> if (href.startsWith(owner)) image.width.toLong() * image.height * ScriptMemory.PIXEL else 0L }
+    }
+
     /** Forgets each image of [owner] whose href is not in [live]. */
     fun retainOnly(owner: String, live: Set<String>) = lock.withLock {
         images.keys.removeAll { it.startsWith(owner) && it !in live }

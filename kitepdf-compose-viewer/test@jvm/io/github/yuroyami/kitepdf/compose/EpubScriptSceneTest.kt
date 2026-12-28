@@ -450,6 +450,71 @@ class EpubScriptSceneTest {
         }
     }
 
+    /** One fixed page of a script and a button, whose click runs [onTap]. */
+    private fun navigatingBook(script: String, onTap: String): EpubDocument = book(
+        fixed = true,
+        items = listOf("page.xhtml" to "application/xhtml+xml"),
+        files = mapOf(
+            "page.xhtml" to """<?xml version="1.0"?><html xmlns="http://www.w3.org/1999/xhtml"><head><meta name="viewport" content="width=300, height=200"/></head>
+                <body><p id="go" style="position: absolute; left: 0; top: 0; width: 300px; height: 200px">Go</p>
+                <script>document.getElementById('go').onclick = function () { $onTap };
+                $script</script></body></html>""",
+        ),
+    )
+
+    @Test
+    fun an_address_that_a_script_opens_with_no_tap_says_so() {
+        val doc = navigatingBook("setTimeout(function () { location.href = 'https://example.com/timer'; }, 0);", "location.href = 'https://example.com/tap'; location.href = 'https://example.com/second';")
+        val scripts = runner(doc)
+        val offered = ArrayList<Pair<String?, Boolean>>()
+        lateinit var state: KiteDocViewState
+        ImageComposeScene(width = 300, height = 200, density = Density(1f)) {
+            state = rememberKiteDocViewState(doc)
+            KiteDocView(
+                state = state, modifier = Modifier.fillMaxSize(), zoomSpec = KiteZoomSpec(doubleTapEnabled = false),
+                onLinkTap = { offered += it.uri to it.fromScript; true }, epubScripts = scripts,
+            )
+        }.use { scene ->
+            val driver = SceneTestDriver(scene)
+            driver.pumpUntilState { offered.isNotEmpty() }
+            assertEquals(listOf<Pair<String?, Boolean>>("https://example.com/timer" to true), offered.toList())
+            tap(scene, Offset(150f, 100f))
+            driver.pumpUntilState { offered.size == 3 }
+            assertEquals(listOf<Pair<String?, Boolean>>("https://example.com/tap" to false, "https://example.com/second" to true), offered.drop(1))
+        }
+    }
+
+    @Test
+    fun the_viewer_asks_once_about_an_address_that_a_script_opens_with_no_tap() {
+        val doc = navigatingBook("var n = 0; setInterval(function () { location.href = 'https://example.com/' + (++n); console.log(n); }, 5);", "")
+        val rounds = java.util.concurrent.atomic.AtomicInteger()
+        val scripts = EpubScriptRunner(doc, onConsole = { _, _ -> rounds.incrementAndGet() })
+        lateinit var state: KiteDocViewState
+        try {
+            ImageComposeScene(width = 300, height = 200, density = Density(1f)) {
+                state = rememberKiteDocViewState(doc)
+                KiteDocView(
+                    state = state, modifier = Modifier.fillMaxSize(), zoomSpec = KiteZoomSpec(doubleTapEnabled = false),
+                    externalLinks = KiteExternalLinks(askFirst = false), epubScripts = scripts,
+                )
+            }.use { scene ->
+                val driver = SceneTestDriver(scene)
+                driver.pumpUntilState { state.pendingExternalLink != null }
+                val asked = state.pendingExternalLink
+                fun moreRounds() { val from = rounds.get(); driver.pumpUntilState { rounds.get() > from + 5 } }
+                moreRounds()
+                assertEquals(asked, state.pendingExternalLink, "a later request does not take the place of the first")
+                state.pendingExternalLink = null
+                moreRounds()
+                assertEquals(null, state.pendingExternalLink, "the reader said no, and did not tap the page since")
+                tap(scene, Offset(150f, 100f))
+                driver.pumpUntilState { state.pendingExternalLink != null }
+            }
+        } finally {
+            scripts.close()
+        }
+    }
+
     /** A first chapter, then a chapter of notes that styles and logs its target. */
     private fun notesBook(): EpubDocument = book(
         fixed = false,

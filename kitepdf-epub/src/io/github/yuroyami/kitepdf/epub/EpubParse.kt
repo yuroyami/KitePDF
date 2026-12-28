@@ -124,6 +124,9 @@ internal class ParsedEpub(
     /** The blobs that the book's scripts named with blob URLs, which the reader loads as files of the book (#533). */
     val blobs = BlobUrlStore()
 
+    /** What the scripts of closed chapters left in the trees and the canvases of the book. */
+    val scriptLeftovers = io.github.yuroyami.kitepdf.epub.script.ScriptLeftovers()
+
     /**
      * The pixels that scripts wrote into canvases, which the chapter trees here name: with the
      * trees, so every document over the book, whatever its settings, paints them (#610, #854).
@@ -261,6 +264,55 @@ internal class ParsedEpub(
         }
         val refs = RemoteRefs(layout.toList(), all.toList())
         return remoteLock.withLock { remoteRefCache[chapter] ?: refs.also { remoteRefCache[chapter] = it } }
+    }
+
+    /** True once a script of the book had a window, so an address may come from a script and not from the book. */
+    @kotlin.concurrent.Volatile
+    var scriptsRan: Boolean = false
+
+    /**
+     * Whether the files of the book name the remote [url] as a resource: a manifest item, a picture, a media
+     * source or a track of a document, or an `url()` of a style. A script cannot add to it, so an address
+     * that is not here carries what the script put into it.
+     */
+    fun namesRemote(url: String): Boolean = url in namedRemotes
+
+    /** Read once, and only for a book whose scripts ran and that shows a remote address. */
+    private val namedRemotes: Set<String> by lazy {
+        val out = HashSet<String>()
+        fun add(address: String?) {
+            val url = address?.trim() ?: return
+            if (isRemoteUrl(url)) out += url.substringBefore('#')
+        }
+        fun document(text: String) {
+            if (!text.contains("https:", ignoreCase = true)) return
+            var style = false
+            for (token in KiteXml.tokenize(text)) when (token) {
+                is KiteXmlToken.Open -> {
+                    val name = token.name.substringAfterLast(':').lowercase()
+                    style = name == "style" && !token.selfClose
+                    for ((key, value) in token.attrs) when (val attr = key.substringAfterLast(':').lowercase()) {
+                        "src", "poster" -> if (name != "script") add(value)
+                        "href" -> if (name == "image" || name == "feimage") add(value)
+                        "srcset" -> for (part in value.split(SRCSET_SPACE)) add(part.trim(','))
+                        "style", "fill", "stroke", "filter", "mask" -> remoteCssUrls(value, out)
+                        else -> if (attr == "background") add(value)
+                    }
+                }
+                is KiteXmlToken.Close -> style = false
+                is KiteXmlToken.Text -> if (style) remoteCssUrls(token.text, out)
+                else -> {}
+            }
+        }
+        for ((path, item) in itemsByPath) {
+            if (isRemoteUrl(path)) { add(path); continue }
+            when (item.mediaType?.lowercase()) {
+                "text/css" -> readTextAt(path)?.let { remoteCssUrls(it, out) }
+                "application/xhtml+xml", "text/html", "image/svg+xml" -> readTextAt(path)?.let(::document)
+            }
+        }
+        for (chapter in spinePaths.indices) if (spinePaths[chapter] !in itemsByPath) document(chapterText(chapter))
+        out
     }
 
     /** Whether a font of [chapter] may come from a remote source, so each document resolves its faces (#38). */
@@ -1018,6 +1070,8 @@ internal class ParsedEpub(
                 whole
             }
         }
+
+        private val SRCSET_SPACE = Regex("\\s+")
 
         private val URL_SCHEME = Regex("^[a-zA-Z][a-zA-Z0-9+.-]*:")
 

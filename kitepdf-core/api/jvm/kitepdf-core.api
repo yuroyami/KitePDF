@@ -702,6 +702,7 @@ public abstract interface class io/github/yuroyami/kitepdf/core/KiteScriptHandle
 	public fun focusedControl (Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public fun getHasTimers ()Z
 	public fun onNavigate (Lkotlin/jvm/functions/Function1;)Lkotlin/jvm/functions/Function0;
+	public fun onNavigationRequest (Lkotlin/jvm/functions/Function2;)Lkotlin/jvm/functions/Function0;
 	public fun onTimersChanged (Lkotlin/jvm/functions/Function0;)Lkotlin/jvm/functions/Function0;
 	public fun prepare (Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public fun pumpTimers (JLkotlin/coroutines/Continuation;)Ljava/lang/Object;
@@ -717,6 +718,7 @@ public final class io/github/yuroyami/kitepdf/core/KiteScriptHandler$DefaultImpl
 	public static fun focusedControl (Lio/github/yuroyami/kitepdf/core/KiteScriptHandler;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public static fun getHasTimers (Lio/github/yuroyami/kitepdf/core/KiteScriptHandler;)Z
 	public static fun onNavigate (Lio/github/yuroyami/kitepdf/core/KiteScriptHandler;Lkotlin/jvm/functions/Function1;)Lkotlin/jvm/functions/Function0;
+	public static fun onNavigationRequest (Lio/github/yuroyami/kitepdf/core/KiteScriptHandler;Lkotlin/jvm/functions/Function2;)Lkotlin/jvm/functions/Function0;
 	public static fun onTimersChanged (Lio/github/yuroyami/kitepdf/core/KiteScriptHandler;Lkotlin/jvm/functions/Function0;)Lkotlin/jvm/functions/Function0;
 	public static fun prepare (Lio/github/yuroyami/kitepdf/core/KiteScriptHandler;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public static fun pumpTimers (Lio/github/yuroyami/kitepdf/core/KiteScriptHandler;JLkotlin/coroutines/Continuation;)Ljava/lang/Object;
@@ -2695,6 +2697,11 @@ public final class io/github/yuroyami/kitepdf/core/render/KiteColorSpace$Unsuppo
 	public fun toRgb ([D)Lio/github/yuroyami/kitepdf/core/render/RgbColor;
 }
 
+public final class io/github/yuroyami/kitepdf/core/render/KiteDecodedImages {
+	public fun <init> (J)V
+	public final fun getRetainedBytes ()J
+}
+
 public final class io/github/yuroyami/kitepdf/core/render/KiteDisplayList : io/github/yuroyami/kitepdf/core/render/KiteCanvas {
 	public fun <init> (Lio/github/yuroyami/kitepdf/core/KiteRectangle;DLkotlin/jvm/functions/Function2;)V
 	public synthetic fun <init> (Lio/github/yuroyami/kitepdf/core/KiteRectangle;DLkotlin/jvm/functions/Function2;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
@@ -2958,6 +2965,7 @@ public final class io/github/yuroyami/kitepdf/core/render/KiteImageData$Companio
 	public final fun from (Lio/github/yuroyami/kitepdf/core/parser/PdfStream;Lio/github/yuroyami/kitepdf/core/parser/IndirectResolver;Lio/github/yuroyami/kitepdf/core/render/RgbColor;Lio/github/yuroyami/kitepdf/core/render/KiteColorSpace;)Lio/github/yuroyami/kitepdf/core/render/KiteImageData;
 	public static synthetic fun from$default (Lio/github/yuroyami/kitepdf/core/render/KiteImageData$Companion;Lio/github/yuroyami/kitepdf/core/parser/PdfStream;Lio/github/yuroyami/kitepdf/core/parser/IndirectResolver;Lio/github/yuroyami/kitepdf/core/render/RgbColor;ILjava/lang/Object;)Lio/github/yuroyami/kitepdf/core/render/KiteImageData;
 	public final fun fromEncodedImage ([B)Lio/github/yuroyami/kitepdf/core/render/KiteImageData;
+	public final fun fromEncodedImage ([BLjava/lang/String;Lio/github/yuroyami/kitepdf/core/render/KiteDecodedImages;)Lio/github/yuroyami/kitepdf/core/render/KiteImageData;
 	public final fun fromEncodedImage ([BZ)Lio/github/yuroyami/kitepdf/core/render/KiteImageData;
 	public final fun fromEncodedImage ([BZZ)Lio/github/yuroyami/kitepdf/core/render/KiteImageData;
 	public final fun fromEncodedImage ([BZZLjava/lang/String;)Lio/github/yuroyami/kitepdf/core/render/KiteImageData;

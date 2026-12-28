@@ -64,6 +64,7 @@ import io.github.yuroyami.kitepdf.core.KiteStructuredText
 import io.github.yuroyami.kitepdf.core.KiteTextBlock
 import io.github.yuroyami.kitepdf.core.KiteTextLine
 import io.github.yuroyami.kitecanvas.vector.KiteBlendMode
+import io.github.yuroyami.kitepdf.core.render.KiteDecodedImages
 import io.github.yuroyami.kitepdf.core.render.KiteImageData
 import io.github.yuroyami.kitecanvas.vector.KiteMatrix
 import io.github.yuroyami.kitepdf.core.render.KiteCanvas
@@ -448,6 +449,9 @@ public class EpubDocument internal constructor(
 
     /** The book's blob URL store, which every document over it shares (#533). */
     internal val blobUrls: BlobUrlStore get() = parsed.blobs
+
+    /** What the scripts of closed chapters left in the book, which every session over it counts. */
+    internal val scriptLeftovers get() = parsed.scriptLeftovers
 
     /** The window a script of [chapter] sees, in points: a fixed page's viewport, else a page's content box (#41). */
     internal fun scriptViewportOf(chapter: Int): Pair<Double, Double> = stage?.viewport
@@ -2194,6 +2198,9 @@ public class EpubDocument internal constructor(
      */
     public fun chapterPath(chapter: Int): String = parsed.spinePaths[chapter]
 
+    /** The samples of the pictures drawn last. The pages hold the files only. */
+    private val decodedPictures = KiteDecodedImages(DECODED_PICTURE_BYTES)
+
     /**
      * The image at [zipPath], or the first item of its manifest fallback chain that decodes (#27).
      * A remote URL in the chain reads the bytes [remote] gives for it (#38). An image without a
@@ -2202,7 +2209,7 @@ public class EpubDocument internal constructor(
     private fun loadImage(zipPath: String, remote: (String) -> ByteArray?): KiteImageData? {
         var placeholder: KiteImageData? = null
         for (path in listOf(zipPath) + parsed.fallbackPaths(zipPath)) {
-            val image = bytesAt(path, remote)?.let { KiteImageData.fromEncodedImage(it, applyOrientation = true, convertColor = true, name = path) }
+            val image = bytesAt(path, remote)?.let { KiteImageData.fromEncodedImage(it, name = path, cache = decodedPictures) }
                 ?.withIdentity(parsed.imageIdentities.child(path)) ?: continue
             if (image.kind == KiteImageData.Kind.RAW) return image
             if (placeholder == null) placeholder = image
@@ -2250,9 +2257,34 @@ public class EpubDocument internal constructor(
         }
     }
 
-    /** Starts the fetch of [url] through this document's fetcher, if it has one. */
+    /**
+     * Whether this document may load the remote [url]: once a script of the book ran, only one that the
+     * files of the book name, unless [EpubSettings.remoteResourcesFromScripts] allows the others. An
+     * address that a script made can carry whatever the script knows to its server.
+     */
+    private fun allowsRemote(url: String): Boolean =
+        !parsed.scriptsRan || settings.remoteResourcesFromScripts || parsed.namesRemote(url)
+
+    /** Starts the fetch of [url] through this document's fetcher, if it has one and the book may load [url]. */
     private fun requestRemote(url: String) {
-        settings.resourceFetcher?.let { parsed.remote.request(url, it) }
+        val fetcher = settings.resourceFetcher ?: return
+        if (allowsRemote(url)) parsed.remote.request(url, fetcher) else parsed.remote.refuse(url)
+    }
+
+    /**
+     * [href], a source or a track of a media element, or null for a remote one that only a script named,
+     * as a player would load it.
+     */
+    internal fun mediaAddress(href: String): String? {
+        if (!isRemoteUrl(href) || allowsRemote(href.substringBefore('#'))) return href
+        parsed.remote.refuse(href.substringBefore('#'))
+        return null
+    }
+
+    /** Says that scripts of the book run from now on, and calls [refused] with each remote address that they alone name. */
+    internal fun scriptsStart(refused: (String) -> Unit): () -> Unit {
+        parsed.scriptsRan = true
+        return parsed.remote.onRefused(refused)
     }
 
     /** How many remote resources [chapter] painted before they landed have landed since (#38). */
@@ -2277,7 +2309,7 @@ public class EpubDocument internal constructor(
         val remote = isRemoteUrl(zipPath)
         val bytes: (String) -> ByteArray? = { url -> paintBytes(chapter, url) }
         val picture: Any? = if (parsed.namesSvg(zipPath)) loadSvg(zipPath, bytes) else loadImage(zipPath, bytes)
-        if (remote && settings.resourceFetcher != null && parsed.remote.mayLand(zipPath)) return picture
+        if (remote && settings.resourceFetcher != null && parsed.remote.mayLand(zipPath) && allowsRemote(zipPath)) return picture
         val size = (picture as? KiteImageData)?.let { it.retainedBytes() } ?: 1024L
         backgroundLock.withLock {
             if (size > BACKGROUND_BYTES) return picture
@@ -2586,6 +2618,9 @@ public data class EpubSettings(
      * nothing: a remote image takes its manifest fallback, else keeps the room its markup gives,
      * and a remote font takes the next source of its rule. See [EpubDocument.fetchRemoteResources]
      * for when the bytes count.
+     *
+     * Once a script of the book runs, only an address that the files of the book name is fetched:
+     * see [remoteResourcesFromScripts].
      */
     val resourceFetcher: EpubResourceFetcher? = null,
     /**
@@ -2595,6 +2630,16 @@ public data class EpubSettings(
      * writing is always cut into pages, and a pre-paginated chapter is always one page.
      */
     val scrolled: Boolean? = null,
+    /**
+     * Whether the book's scripts may load resources from addresses of their own through
+     * [resourceFetcher], and name a remote source for a media element. A script can put what it knows
+     * into such an address, such as the answers of the reader, and so send it to any web server.
+     *
+     * False, the default, loads only an address that the manifest, the markup or a style sheet of the
+     * book names. Any other one gives the `error` event of a picture that does not load, and the
+     * `failures` of the script runner name it. A book without scripts does not change.
+     */
+    val remoteResourcesFromScripts: Boolean = false,
 ) {
     init {
         require(layoutCacheBytes >= 0L) { "layoutCacheBytes must be >= 0" }
@@ -4189,8 +4234,9 @@ public class EpubPage internal constructor(
         EpubMedia(
             imageRect(page, box),
             info.kind,
-            info.sources.map { EpubMediaSource(it.href, it.type ?: doc.resourceType(it.href)) },
-            info.poster, info.controls, info.autoplay, info.loop, info.muted, info.id, info.tracks,
+            info.sources.mapNotNull { source -> doc.mediaAddress(source.href)?.let { EpubMediaSource(it, source.type ?: doc.resourceType(it)) } },
+            info.poster?.let(doc::mediaAddress), info.controls, info.autoplay, info.loop, info.muted, info.id,
+            info.tracks.filter { doc.mediaAddress(it.href) != null },
         )
     }
 
@@ -4788,6 +4834,9 @@ private const val SHADOW_RINGS = 6
 
 /** The background pictures a document keeps decoded (#28). */
 private const val BACKGROUND_BYTES = 32L * 1024 * 1024
+
+/** The most samples of drawn pictures that a book keeps, in bytes. */
+private const val DECODED_PICTURE_BYTES = 32L * 1024 * 1024
 
 /** The most copies of a repeated background picture one box paints; a pattern of tiny tiles draws none. */
 private const val MAX_BACKGROUND_TILES = 4096

@@ -530,6 +530,7 @@ abstract interface io.github.yuroyami.kitepdf.core/KiteScriptHandler { // io.git
         open fun <get-hasTimers>(): kotlin/Boolean // io.github.yuroyami.kitepdf.core/KiteScriptHandler.hasTimers.<get-hasTimers>|<get-hasTimers>(){}[0]
 
     open fun onNavigate(kotlin/Function1<kotlin/String, kotlin/Unit>): kotlin/Function0<kotlin/Unit> // io.github.yuroyami.kitepdf.core/KiteScriptHandler.onNavigate|onNavigate(kotlin.Function1<kotlin.String,kotlin.Unit>){}[0]
+    open fun onNavigationRequest(kotlin/Function2<kotlin/String, kotlin/Boolean, kotlin/Unit>): kotlin/Function0<kotlin/Unit> // io.github.yuroyami.kitepdf.core/KiteScriptHandler.onNavigationRequest|onNavigationRequest(kotlin.Function2<kotlin.String,kotlin.Boolean,kotlin.Unit>){}[0]
     open fun onTimersChanged(kotlin/Function0<kotlin/Unit>): kotlin/Function0<kotlin/Unit> // io.github.yuroyami.kitepdf.core/KiteScriptHandler.onTimersChanged|onTimersChanged(kotlin.Function0<kotlin.Unit>){}[0]
     open suspend fun attach(io.github.yuroyami.kitepdf.core/KiteDocument) // io.github.yuroyami.kitepdf.core/KiteScriptHandler.attach|attach(io.github.yuroyami.kitepdf.core.KiteDocument){}[0]
     open suspend fun blurControl(kotlin/String) // io.github.yuroyami.kitepdf.core/KiteScriptHandler.blurControl|blurControl(kotlin.String){}[0]
@@ -1899,6 +1900,13 @@ final class io.github.yuroyami.kitepdf.core.render/IccProfile { // io.github.yur
     }
 }
 
+final class io.github.yuroyami.kitepdf.core.render/KiteDecodedImages { // io.github.yuroyami.kitepdf.core.render/KiteDecodedImages|null[0]
+    constructor <init>(kotlin/Long) // io.github.yuroyami.kitepdf.core.render/KiteDecodedImages.<init>|<init>(kotlin.Long){}[0]
+
+    final val retainedBytes // io.github.yuroyami.kitepdf.core.render/KiteDecodedImages.retainedBytes|{}retainedBytes[0]
+        final fun <get-retainedBytes>(): kotlin/Long // io.github.yuroyami.kitepdf.core.render/KiteDecodedImages.retainedBytes.<get-retainedBytes>|<get-retainedBytes>(){}[0]
+}
+
 final class io.github.yuroyami.kitepdf.core.render/KiteDisplayList : io.github.yuroyami.kitepdf.core.render/KiteCanvas { // io.github.yuroyami.kitepdf.core.render/KiteDisplayList|null[0]
     constructor <init>(io.github.yuroyami.kitepdf.core/KiteRectangle? = ..., kotlin/Double = ..., kotlin/Function2<kotlin/String, io.github.yuroyami.kitepdf.core.font/FontSpec, io.github.yuroyami.kitecanvas.vector/KitePath?>? = ...) // io.github.yuroyami.kitepdf.core.render/KiteDisplayList.<init>|<init>(io.github.yuroyami.kitepdf.core.KiteRectangle?;kotlin.Double;kotlin.Function2<kotlin.String,io.github.yuroyami.kitepdf.core.font.FontSpec,io.github.yuroyami.kitecanvas.vector.KitePath?>?){}[0]
 
@@ -2196,6 +2204,7 @@ final class io.github.yuroyami.kitepdf.core.render/KiteImageData { // io.github.
         final fun fromEncodedImage(kotlin/ByteArray, kotlin/Boolean): io.github.yuroyami.kitepdf.core.render/KiteImageData? // io.github.yuroyami.kitepdf.core.render/KiteImageData.Companion.fromEncodedImage|fromEncodedImage(kotlin.ByteArray;kotlin.Boolean){}[0]
         final fun fromEncodedImage(kotlin/ByteArray, kotlin/Boolean, kotlin/Boolean): io.github.yuroyami.kitepdf.core.render/KiteImageData? // io.github.yuroyami.kitepdf.core.render/KiteImageData.Companion.fromEncodedImage|fromEncodedImage(kotlin.ByteArray;kotlin.Boolean;kotlin.Boolean){}[0]
         final fun fromEncodedImage(kotlin/ByteArray, kotlin/Boolean, kotlin/Boolean, kotlin/String?): io.github.yuroyami.kitepdf.core.render/KiteImageData? // io.github.yuroyami.kitepdf.core.render/KiteImageData.Companion.fromEncodedImage|fromEncodedImage(kotlin.ByteArray;kotlin.Boolean;kotlin.Boolean;kotlin.String?){}[0]
+        final fun fromEncodedImage(kotlin/ByteArray, kotlin/String?, io.github.yuroyami.kitepdf.core.render/KiteDecodedImages): io.github.yuroyami.kitepdf.core.render/KiteImageData? // io.github.yuroyami.kitepdf.core.render/KiteImageData.Companion.fromEncodedImage|fromEncodedImage(kotlin.ByteArray;kotlin.String?;io.github.yuroyami.kitepdf.core.render.KiteDecodedImages){}[0]
         final fun swapsAxes(kotlin/ByteArray): kotlin/Boolean // io.github.yuroyami.kitepdf.core.render/KiteImageData.Companion.swapsAxes|swapsAxes(kotlin.ByteArray){}[0]
         final fun undecoded(kotlin/Int, kotlin/Int): io.github.yuroyami.kitepdf.core.render/KiteImageData // io.github.yuroyami.kitepdf.core.render/KiteImageData.Companion.undecoded|undecoded(kotlin.Int;kotlin.Int){}[0]
     }

@@ -33,6 +33,7 @@ private const val BAND_RGBA_BYTES: Long = 4L * 1024 * 1024
  * colour space that couldn't be resolved) → the caller paints a placeholder.
  */
 public fun KiteImageData.toRgbaBytes(): ByteArray? {
+    if (packed != null) return unpacked()?.toRgbaBytes()
     val w = width
     val h = height
     if (w <= 0 || h <= 0) return null
@@ -154,6 +155,7 @@ internal fun KiteImageData.toShrunkRgbaBytes(shrinkX: Int, shrinkY: Int, bandByt
     val fx = shrinkX.coerceAtLeast(1)
     val fy = shrinkY.coerceAtLeast(1)
     if (fx == 1 && fy == 1) return toRgbaBytes()
+    if (packed != null) return unpacked()?.toShrunkRgbaBytes(fx, fy, bandBytes, alphaWeighted)
     ink?.let { return shrinkInk(it, fx, fy) }
     // A JPEG or JPEG 2000 image decodes at a reduced size first, and the bands average the rest (#381).
     reducedFor(fx, fy)?.let { (reduced, r) -> return reduced.toShrunkRgbaBytes(fx / r, fy / r, bandBytes, alphaWeighted) }

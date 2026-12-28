@@ -7,7 +7,7 @@ import io.github.yuroyami.kitepdf.core.KiteLinkKind
 import io.github.yuroyami.kitepdf.core.KiteRectangle
 
 /**
- * A link that the reader tapped, handed to [KiteDocView]'s `onLinkTap` before the viewer acts
+ * A link that the reader tapped, or an address that a script of the document opens ([fromScript]), handed to [KiteDocView]'s `onLinkTap` before the viewer acts
  * on it. Every format gives the same facts, so most hosts need no `when`:
  *
  *  - [uri]: the address outside the document, such as `https://example.com`, or null.
@@ -26,11 +26,11 @@ import io.github.yuroyami.kitepdf.core.KiteRectangle
  * ```kotlin
  * onLinkTap = { link ->
  *     val uri = link.uri
- *     if (uri != null && (uri.startsWith("https://") || uri.startsWith("http://"))) {
+ *     if (!link.fromScript && uri != null && (uri.startsWith("https://") || uri.startsWith("http://"))) {
  *         openInBrowser(uri)
  *         true
  *     } else {
- *         false // the viewer follows a link inside the document
+ *         false // the viewer follows a link inside the document, and asks about the rest
  *     }
  * }
  * ```
@@ -63,6 +63,14 @@ public sealed class KiteLinkAction(
     public open val kind: KiteLinkKind get() = KiteLinkKind.LINK
 
     /**
+     * True when a script of the document asked to go here and the reader did nothing to cause it, as
+     * from a timer or as a chapter opens. False for a tapped link, and for an address that a script
+     * opens while it handles a tap. Do not open an outside address of such a request on your own: it
+     * can carry what the script knows. Return false, and the viewer asks the reader first.
+     */
+    public open val fromScript: Boolean get() = false
+
+    /**
      * A PDF link, or the action of a form widget that the viewer does not perform itself, with
      * its parsed [action] untouched.
      */
@@ -91,6 +99,7 @@ public sealed class KiteLinkAction(
         override val rect: KiteRectangle,
         override val target: KiteBookmark?,
         followedByViewer: Boolean = false,
+        override val fromScript: Boolean = false,
     ) : KiteLinkAction(followedByViewer) {
         override val uri: String? get() = href.takeIf { hasScheme(it) }
 
@@ -102,6 +111,7 @@ public sealed class KiteLinkAction(
         public val link: KiteLink,
         override val pageIndex: Int,
         followedByViewer: Boolean = false,
+        override val fromScript: Boolean = false,
     ) : KiteLinkAction(followedByViewer) {
         override val rect: KiteRectangle get() = link.rect
         override val uri: String? get() = link.uri

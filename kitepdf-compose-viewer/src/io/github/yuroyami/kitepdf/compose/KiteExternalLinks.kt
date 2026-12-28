@@ -53,7 +53,8 @@ import androidx.compose.ui.unit.sp
  * @param schemes the schemes the viewer opens, in lower case. A document can name any scheme,
  *   `file:`, `intent:` and `javascript:` included, so the viewer ignores every scheme not in
  *   this set.
- * @param askFirst whether the viewer asks the reader before it opens an address.
+ * @param askFirst whether the viewer asks the reader before it opens an address. It always asks about
+ *   one that a script of the document opens with no tap of the reader, and only once until the next tap.
  */
 @Immutable
 public data class KiteExternalLinks(
@@ -67,12 +68,20 @@ internal fun schemeOf(uri: String): String? =
 
 /**
  * Asks the reader about [uri], or opens it, when it leads out of the document through a scheme
- * that [KiteDocViewState.externalLinks] allows. Returns true when the viewer took the link.
+ * that [KiteDocViewState.externalLinks] allows. Returns true when the viewer took the link. An
+ * address that comes [fromScript], with no tap, is always asked about, and never in place of a question
+ * that is open or a second time before the reader taps, so a script cannot hold the page behind it.
  */
-internal fun KiteDocViewState.offerExternalLink(uri: String?): Boolean {
+internal fun KiteDocViewState.offerExternalLink(uri: String?, fromScript: Boolean = false): Boolean {
     val links = externalLinks ?: return false
     val address = uri?.trim()?.takeIf { it.isNotEmpty() } ?: return false
     if (schemeOf(address) !in links.schemes) return false
+    if (fromScript) {
+        if (scriptLinkAsked || pendingExternalLink != null) return true
+        scriptLinkAsked = true
+        pendingExternalLink = address
+        return true
+    }
     if (links.askFirst) pendingExternalLink = address else openExternalLink(address)
     return true
 }

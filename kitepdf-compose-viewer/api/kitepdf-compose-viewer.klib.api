@@ -647,10 +647,14 @@ sealed class io.github.yuroyami.kitepdf.compose/KiteLinkAction { // io.github.yu
         abstract fun <get-target>(): io.github.yuroyami.kitepdf.core/KiteBookmark? // io.github.yuroyami.kitepdf.compose/KiteLinkAction.target.<get-target>|<get-target>(){}[0]
     abstract val uri // io.github.yuroyami.kitepdf.compose/KiteLinkAction.uri|{}uri[0]
         abstract fun <get-uri>(): kotlin/String? // io.github.yuroyami.kitepdf.compose/KiteLinkAction.uri.<get-uri>|<get-uri>(){}[0]
+    open val fromScript // io.github.yuroyami.kitepdf.compose/KiteLinkAction.fromScript|{}fromScript[0]
+        open fun <get-fromScript>(): kotlin/Boolean // io.github.yuroyami.kitepdf.compose/KiteLinkAction.fromScript.<get-fromScript>|<get-fromScript>(){}[0]
     open val kind // io.github.yuroyami.kitepdf.compose/KiteLinkAction.kind|{}kind[0]
         open fun <get-kind>(): io.github.yuroyami.kitepdf.core/KiteLinkKind // io.github.yuroyami.kitepdf.compose/KiteLinkAction.kind.<get-kind>|<get-kind>(){}[0]
 
     final class Epub : io.github.yuroyami.kitepdf.compose/KiteLinkAction { // io.github.yuroyami.kitepdf.compose/KiteLinkAction.Epub|null[0]
+        final val fromScript // io.github.yuroyami.kitepdf.compose/KiteLinkAction.Epub.fromScript|{}fromScript[0]
+            final fun <get-fromScript>(): kotlin/Boolean // io.github.yuroyami.kitepdf.compose/KiteLinkAction.Epub.fromScript.<get-fromScript>|<get-fromScript>(){}[0]
         final val href // io.github.yuroyami.kitepdf.compose/KiteLinkAction.Epub.href|{}href[0]
             final fun <get-href>(): kotlin/String // io.github.yuroyami.kitepdf.compose/KiteLinkAction.Epub.href.<get-href>|<get-href>(){}[0]
         final val kind // io.github.yuroyami.kitepdf.compose/KiteLinkAction.Epub.kind|{}kind[0]
@@ -683,6 +687,8 @@ sealed class io.github.yuroyami.kitepdf.compose/KiteLinkAction { // io.github.yu
     }
 
     final class Plain : io.github.yuroyami.kitepdf.compose/KiteLinkAction { // io.github.yuroyami.kitepdf.compose/KiteLinkAction.Plain|null[0]
+        final val fromScript // io.github.yuroyami.kitepdf.compose/KiteLinkAction.Plain.fromScript|{}fromScript[0]
+            final fun <get-fromScript>(): kotlin/Boolean // io.github.yuroyami.kitepdf.compose/KiteLinkAction.Plain.fromScript.<get-fromScript>|<get-fromScript>(){}[0]
         final val link // io.github.yuroyami.kitepdf.compose/KiteLinkAction.Plain.link|{}link[0]
             final fun <get-link>(): io.github.yuroyami.kitepdf.core/KiteLink // io.github.yuroyami.kitepdf.compose/KiteLinkAction.Plain.link.<get-link>|<get-link>(){}[0]
         final val pageIndex // io.github.yuroyami.kitepdf.compose/KiteLinkAction.Plain.pageIndex|{}pageIndex[0]

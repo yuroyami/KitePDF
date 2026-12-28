@@ -84,6 +84,25 @@ internal class RemoteResources(chapters: Int) {
     /** The URLs that a layout gave up waiting for while they were in flight, which no layout waits for again (#492). */
     private val waitedOut = HashSet<String>()
 
+    /** The addresses that only a script named, which are not fetched, and who hears of a new one. */
+    private val refused = HashSet<String>()
+    private var refusalListeners: List<(String) -> Unit> = emptyList()
+
+    /** Notes that [url] is not fetched, since only a script named it, and tells the listeners the first time. */
+    fun refuse(url: String) {
+        val tell = lock.withLock {
+            if (refused.size >= MAX_REFUSED || !refused.add(url)) return
+            refusalListeners
+        }
+        for (listener in tell) listener(url)
+    }
+
+    /** Calls [listener] with each address that [refuse] notes, on the thread that asked for it, until the answer is called. */
+    fun onRefused(listener: (String) -> Unit): () -> Unit {
+        lock.withLock { refusalListeners = refusalListeners + listener }
+        return { lock.withLock { refusalListeners = refusalListeners - listener } }
+    }
+
     /** The chapters that painted each URL before it landed, which paint again once it has. */
     private val painters = HashMap<String, HashSet<Int>>()
     private val versions = IntArray(chapters)
@@ -195,6 +214,9 @@ internal class RemoteResources(chapters: Int) {
     fun versionOf(chapter: Int): Int = lock.withLock { versions.getOrElse(chapter) { 0 } }
 
     companion object {
+        /** How many refused addresses are told apart. A script can make any number of them. */
+        private const val MAX_REFUSED = 100
+
         /** What the remote resources of one book may hold in memory together, in bytes. */
         const val MAX_REMOTE_BYTES: Long = 32L * 1024 * 1024
     }

@@ -3,6 +3,7 @@ package io.github.yuroyami.kitepdf.epub
 import io.github.yuroyami.kitepdf.core.KiteLock
 import io.github.yuroyami.kitepdf.core.withLock
 import io.github.yuroyami.kitepdf.core.xml.KiteXmlNode
+import io.github.yuroyami.kitepdf.epub.script.ScriptMemory
 import io.github.yuroyami.kitepdf.epub.script.WhatwgMimeType
 import io.github.yuroyami.kitepdf.epub.script.WhatwgUrl
 import kotlin.random.Random
@@ -49,6 +50,10 @@ internal class BlobUrlStore {
         lock.withLock { live = live + (url to Entry(bytes, type, chapter)) }
         return url
     }
+
+    /** How many bytes of blobs the scripts of [chapter] made that the store still holds. */
+    fun bytesOf(chapter: Int): Long =
+        (live.values + revoked.values).sumOf { if (it.chapter == chapter) it.bytes.size + ScriptMemory.HANDLE else 0L }
 
     /** Takes the entry of [url] out of the store, as `URL.revokeObjectURL` does. */
     fun revoke(url: String) {

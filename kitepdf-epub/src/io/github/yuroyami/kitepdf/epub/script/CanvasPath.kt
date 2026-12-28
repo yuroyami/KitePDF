@@ -34,6 +34,8 @@ internal class CanvasPath {
 
     val isEmpty: Boolean get() = segments.isEmpty()
 
+    val size: Int get() = segments.size
+
     fun copy(): CanvasPath = CanvasPath().also { it.append(this, null) }
 
     fun clear() {

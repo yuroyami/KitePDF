@@ -6,6 +6,7 @@ import io.github.yuroyami.imagekodec.ImageKodec
 import io.github.yuroyami.imagekodec.codec.Jbig2Decoder
 import io.github.yuroyami.imagekodec.codec.JpxDecoder
 import io.github.yuroyami.imagekodec.oriented
+import io.github.yuroyami.kitepdf.core.KiteRawApi
 import io.github.yuroyami.kitepdf.core.KiteWarningKind
 import io.github.yuroyami.kitepdf.core.kiteWarn
 import io.github.yuroyami.kitepdf.core.filters.FilterChain
@@ -73,17 +74,7 @@ public class KiteImageData internal constructor(
      */
     public val encodedBytes: ByteArray,
     pixelBytes: ByteArray? = null,
-    /**
-     * Soft-mask alpha (ISO 32000-1 §11.6.5.2), normalised to 8-bit grayscale:
-     * one byte per pixel, 0 = transparent, 255 = opaque, row-major over
-     * [softMaskWidth]×[softMaskHeight]. Null when the image carries neither a
-     * `/SMask` nor a stencil `/Mask`.
-     *
-     * A stencil `/Mask` (§8.9.6) is flattened into this same plane, so both
-     * masking forms composite through one path. The plane may be larger or
-     * smaller than the image; the raster path resamples it.
-     */
-    public val softMaskAlpha: ByteArray? = null,
+    softMaskAlpha: ByteArray? = null,
     public val softMaskWidth: Int = 0,
     public val softMaskHeight: Int = 0,
     /**
@@ -129,6 +120,8 @@ public class KiteImageData internal constructor(
     internal val original: KiteImageSamples? = null,
     /** Eight bits of the samples that [pixelBytes] does not hold when its data stops early (#1296). */
     internal val missingSamples: Byte = 0,
+    /** The file that the samples and the soft mask decode from when a draw needs them, in place of [pixelBytes] and [softMaskAlpha]. */
+    internal val packed: KitePackedImage? = null,
 ) {
 
     /**
@@ -142,6 +135,20 @@ public class KiteImageData internal constructor(
         private set
 
     private val storedPixels: ByteArray? = pixelBytes
+
+    private val storedAlpha: ByteArray? = softMaskAlpha
+
+    /**
+     * Soft-mask alpha (ISO 32000-1 §11.6.5.2), normalised to 8-bit grayscale:
+     * one byte per pixel, 0 = transparent, 255 = opaque, row-major over
+     * [softMaskWidth]×[softMaskHeight]. Null when the image carries neither a
+     * `/SMask` nor a stencil `/Mask`.
+     *
+     * A stencil `/Mask` (§8.9.6) is flattened into this same plane, so both
+     * masking forms composite through one path. The plane may be larger or
+     * smaller than the image; the raster path resamples it.
+     */
+    public val softMaskAlpha: ByteArray? get() = storedAlpha ?: if (softMaskWidth > 0) packed?.decode()?.storedAlpha else null
 
     /** A PDF /SMask is a separate image, unlike opacity embedded in PNG or JPX samples (#626). */
     internal var independentSoftMask: Boolean = false
@@ -176,7 +183,7 @@ public class KiteImageData internal constructor(
      * the image at the size it draws (#381).
      * Treat the returned samples as read-only; see the image's identity contract above.
      */
-    public val pixelBytes: ByteArray? get() = storedPixels ?: samples?.decode(1)?.bytes ?: ink?.let(::spreadInk)
+    public val pixelBytes: ByteArray? get() = storedPixels ?: samples?.decode(1)?.bytes ?: ink?.let(::spreadInk) ?: packed?.decode()?.storedPixels
 
     /** The samples of [ink] spread over this image's grid, each pixel taking the sample under it. */
     private fun spreadInk(ink: InkLayer): ByteArray {
@@ -201,7 +208,13 @@ public class KiteImageData internal constructor(
      */
     public fun retainedBytes(): Long =
         (if (samples?.holds(encodedBytes) == true) 0 else encodedBytes.size).toLong() +
-            (storedPixels?.size ?: 0) + (samples?.encodedSize ?: 0) + (softMaskAlpha?.size ?: 0) + (ink?.samples?.size ?: 0) + (original?.encodedSize ?: 0)
+            (storedPixels?.size ?: 0) + (samples?.encodedSize ?: 0) + (storedAlpha?.size ?: 0) + (ink?.samples?.size ?: 0) + (original?.encodedSize ?: 0) + (packed?.encodedSize ?: 0)
+
+    /** This image with its samples in memory, decoded once for both planes, or null when they do not decode. */
+    internal fun unpacked(): KiteImageData? {
+        val source = packed ?: return this
+        return source.decode()?.let { copy(identity = bitmapIdentity, decoded = it) }
+    }
 
     /**
      * This image decoded with each side divided by the largest of 1, 2, 4 and 8 that divides both
@@ -267,13 +280,15 @@ public class KiteImageData internal constructor(
         resolvedColorSpace: KiteColorSpace? = this.resolvedColorSpace,
         identity: KiteImageIdentity = KiteImageIdentity(),
         maskFill: RgbColor? = this.maskFill,
+        decoded: KiteImageData = this,
+        packed: KitePackedImage? = if (decoded === this) this.packed else null,
     ): KiteImageData = KiteImageData(
         width = width, height = height, bitsPerComponent = bitsPerComponent, colorSpace = colorSpace, kind = kind,
-        encodedBytes = encodedBytes, pixelBytes = storedPixels,
-        softMaskAlpha = softMaskAlpha, softMaskWidth = softMaskWidth, softMaskHeight = softMaskHeight,
+        encodedBytes = encodedBytes, pixelBytes = decoded.storedPixels,
+        softMaskAlpha = decoded.storedAlpha, softMaskWidth = softMaskWidth, softMaskHeight = softMaskHeight,
         resolvedColorSpace = resolvedColorSpace, decode = decode, isImageMask = isImageMask, maskFill = maskFill,
         colorKeyMask = colorKeyMask, softMaskMatte = softMaskMatte, interpolate = interpolate, samples = samples, ink = ink, original = original,
-        missingSamples = missingSamples,
+        missingSamples = missingSamples, packed = packed,
     ).also {
         it.bitmapIdentity = identity
         it.independentSoftMask = independentSoftMask
@@ -612,7 +627,33 @@ public class KiteImageData internal constructor(
          * A damaged JPEG gives the part that decodes, and the rest is gray. A picture of these
          * formats without one readable row is an image of its size that draws as a placeholder (#1452).
          */
-        public fun fromEncodedImage(bytes: ByteArray, applyOrientation: Boolean, convertColor: Boolean, name: String?): KiteImageData? {
+        public fun fromEncodedImage(bytes: ByteArray, applyOrientation: Boolean, convertColor: Boolean, name: String?): KiteImageData? =
+            decodeFile(bytes, applyOrientation, convertColor, name, quiet = false)
+
+        /**
+         * As [fromEncodedImage], for a picture that a page holds and may never draw: once the file is
+         * known to decode, the image keeps the file and drops the samples. A draw decodes them again,
+         * through [cache]. An image whose samples take no more than its file, or very little, keeps them.
+         */
+        @KiteRawApi
+        public fun fromEncodedImage(bytes: ByteArray, name: String?, cache: KiteDecodedImages): KiteImageData? {
+            val image = decodeFile(bytes, applyOrientation = true, convertColor = true, name, quiet = false) ?: return null
+            val pixels = image.storedPixels ?: return image
+            val size = pixels.size.toLong() + (image.storedAlpha?.size ?: 0)
+            if (image.samples != null || size <= maxOf(bytes.size, SMALL_SAMPLES)) return image
+            return KiteImageData(
+                image.width, image.height, image.bitsPerComponent, image.colorSpace, Kind.RAW, ByteArray(0),
+                softMaskWidth = image.softMaskWidth, softMaskHeight = image.softMaskHeight,
+                resolvedColorSpace = image.resolvedColorSpace, interpolate = image.interpolate,
+                packed = KitePackedImage(bytes, name, cache),
+            ).also { it.animation = image.animation }
+        }
+
+        /** The bytes of samples that are too few to decode twice for. */
+        private const val SMALL_SAMPLES = 64 * 1024
+
+        /** [fromEncodedImage]. With [quiet], a damaged file that was warned about before draws without another warning. */
+        internal fun decodeFile(bytes: ByteArray, applyOrientation: Boolean, convertColor: Boolean, name: String?, quiet: Boolean): KiteImageData? {
             val target = if (convertColor) ColorTarget.Srgb() else ColorTarget.Source
             return when (ImageFormat.sniff(bytes)) {
                 null -> null
@@ -620,7 +661,7 @@ public class KiteImageData internal constructor(
                     ?: decodeOrNull { ImageKodec.decode(bytes, applyOrientation, target, cancellationCheck = decodeCheck()) }?.toKiteImageData()
                 ImageFormat.TIFF ->
                     decodeOrNull { ImageKodec.decode(bytes, applyOrientation, target, cancellationCheck = decodeCheck()) }?.toKiteImageData()
-                        ?: readablePart(bytes, applyOrientation, target, name)
+                        ?: readablePart(bytes, applyOrientation, target, name, quiet)
                 ImageFormat.JPEG -> {
                     // Such a file decodes to a picture with gray blocks, so nothing but this tells of the damage.
                     if (jpegEndsEarly(bytes)) kiteWarn(KiteWarningKind.Image) { "${name ?: "an image"}: the JPEG is cut off, so a part of the picture can be gray" }
@@ -642,7 +683,7 @@ public class KiteImageData internal constructor(
                 // installs its module, reads as null (#1291).
                 else -> decodeOrNull { ImageKodec.decode(bytes, applyOrientation, target, cancellationCheck = decodeCheck()) }?.toKiteImageData()
                     ?.also { it.animation = KiteImageAnimation.of(bytes, applyOrientation, convertColor) }
-                    ?: readablePart(bytes, applyOrientation, target, name)
+                    ?: readablePart(bytes, applyOrientation, target, name, quiet)
             }
         }
 
@@ -651,14 +692,14 @@ public class KiteImageData internal constructor(
          * transparent, or an image that draws as a placeholder when there are none (#1452). Null for
          * another format and for a file whose header does not parse.
          */
-        private fun readablePart(bytes: ByteArray, applyOrientation: Boolean, target: ColorTarget, name: String?): KiteImageData? {
+        private fun readablePart(bytes: ByteArray, applyOrientation: Boolean, target: ColorTarget, name: String?, quiet: Boolean): KiteImageData? {
             val info = ImageKodec.probeOrNull(bytes)?.takeIf { it.format in SALVAGED && it.width > 0 && it.height > 0 } ?: return null
             var damage: String? = null
             val part = decodeOrNull {
                 runCatching { ImageKodec.decodePartial(bytes, cancellationCheck = decodeCheck()) }.onFailure { damage = it.message }.getOrThrow()
             }
             val rows = part?.readableRows ?: 0
-            kiteWarn(KiteWarningKind.Image) {
+            if (!quiet) kiteWarn(KiteWarningKind.Image) {
                 "${name ?: "an image"}: the ${info.format} of ${info.width} by ${info.height} pixels is damaged, " +
                     "and $rows of its rows can be read: ${damage ?: part?.damage?.message}"
             }
@@ -1157,10 +1198,10 @@ public class KiteImageData internal constructor(
          */
         private fun KiteImageData.alignedToMaskGrid(): KiteImageData {
             // The mask check comes first: reading the samples of an image that decodes on demand decodes it.
-            if (softMaskAlpha == null || kind != Kind.RAW || isImageMask) return this
+            val mask = softMaskAlpha
+            if (mask == null || kind != Kind.RAW || isImageMask) return this
             val src = pixelBytes ?: return this
             if (bitsPerComponent != 8 || width <= 0 || height <= 0) return this
-            val mask = softMaskAlpha
             if (softMaskWidth <= width && softMaskHeight <= height) return this
             if (mask.size < softMaskWidth.toLong() * softMaskHeight) return this
             val comps = resolvedColorSpace?.componentCount ?: (src.size / (width * height))

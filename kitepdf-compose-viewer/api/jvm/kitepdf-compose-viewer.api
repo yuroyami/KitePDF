@@ -321,6 +321,7 @@ public final class io/github/yuroyami/kitepdf/compose/KiteHighlight {
 public abstract class io/github/yuroyami/kitepdf/compose/KiteLinkAction {
 	public static final field $stable I
 	public synthetic fun <init> (ZLkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public fun getFromScript ()Z
 	public fun getKind ()Lio/github/yuroyami/kitepdf/core/KiteLinkKind;
 	public abstract fun getPageIndex ()I
 	public abstract fun getRect ()Lio/github/yuroyami/kitepdf/core/KiteRectangle;
@@ -330,6 +331,7 @@ public abstract class io/github/yuroyami/kitepdf/compose/KiteLinkAction {
 
 public final class io/github/yuroyami/kitepdf/compose/KiteLinkAction$Epub : io/github/yuroyami/kitepdf/compose/KiteLinkAction {
 	public static final field $stable I
+	public fun getFromScript ()Z
 	public final fun getHref ()Ljava/lang/String;
 	public fun getKind ()Lio/github/yuroyami/kitepdf/core/KiteLinkKind;
 	public fun getPageIndex ()I
@@ -351,6 +353,7 @@ public final class io/github/yuroyami/kitepdf/compose/KiteLinkAction$Pdf : io/gi
 
 public final class io/github/yuroyami/kitepdf/compose/KiteLinkAction$Plain : io/github/yuroyami/kitepdf/compose/KiteLinkAction {
 	public static final field $stable I
+	public fun getFromScript ()Z
 	public final fun getLink ()Lio/github/yuroyami/kitepdf/core/KiteLink;
 	public fun getPageIndex ()I
 	public fun getRect ()Lio/github/yuroyami/kitepdf/core/KiteRectangle;

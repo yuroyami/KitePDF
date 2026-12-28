@@ -191,6 +191,7 @@ val night = book.withSettings(
 | `usePublisherCss` | `false` ignores the book's own CSS |
 | `layoutCacheBytes` | The memory budget for laid-out chapters, see [Memory](#memory) |
 | `resourceFetcher` | Gets images and fonts that the book names by URL, see [Resources on the web](#resources-on-the-web) |
+| `remoteResourcesFromScripts` | Lets the scripts of the book load from URLs that the book itself does not name, see [Resources on the web](#resources-on-the-web) |
 | `scrolled` | Scrolls every chapter, or cuts every chapter into pages, see [Scrolled books](#scrolled-books) |
 
 `withSettings`, and the shorthands `withFontSize`, `withPageSize` and `withMargin`, lay out the book again without a new parse. The new document shares the archive, the DOM, the CSS and the fonts, so a font size slider stays fast on a large book.
@@ -212,6 +213,7 @@ A laid-out chapter takes about 165 bytes for each character of text on the JVM, 
 - When the budget is full, KitePDF drops the pages of the chapters that the reader used least recently. A chapter lays out again on the next visit, in about a tenth of a second.
 - Page counts, anchors and bookmarks stay after a drop, so navigation never waits.
 - One chapter always stays, so a book that is a single spine document keeps that document.
+- A page holds the files of its images and not their pixels. The pixels of the images drawn last stay in memory, up to 32 MiB for a book.
 - The chapters on screen also stay. `KiteDocView` names them with `keepChapters`, so a long press or a link tap on the page that the reader sees never waits for a layout, even while a search reads the rest of the book. An app that draws pages without the viewer can call `book.keepChapters(setOf(chapter))`.
 
 A chapter that dropped while it was off screen lays out again off the main thread when it comes into view. `page.isContentLoaded` tells you whether the chapter of a page is in memory, and a read of it lays nothing out. `page.loadContent()` lays the chapter out again, so call it off the main thread. Until the content is back, `KiteDocView` draws only the paper of the page in the vectorized mode, and a long press or a link tap there finds no text and no links.
@@ -396,6 +398,8 @@ val book = EpubDocument.open(bytes, settings)
 ```
 
 A fetcher gets `https` URLs only, each one once for each book. KitePDF never gets a plain `http` URL, as EPUB Reading Systems 3.3 asks. The book keeps what it gets for as long as the book is open, up to 32 MiB.
+
+When the scripts of the book run, only a URL that the manifest, the markup or a style sheet of the book names loads. A URL that a script makes can carry what the script knows, such as the answers of the reader, to a web server. An image with such a URL gets the `error` event, a player gets no such source, and the `failures` of the runner name the URL. To load these too, for a book that you trust, set `remoteResourcesFromScripts = true`.
 
 The layout never waits for the network:
 

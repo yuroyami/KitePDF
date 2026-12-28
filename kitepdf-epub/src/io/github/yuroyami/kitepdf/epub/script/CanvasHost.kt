@@ -4,6 +4,7 @@ import io.github.yuroyami.kitepdf.core.font.FontSpec
 import io.github.yuroyami.kitecanvas.vector.KiteMatrix
 import io.github.yuroyami.kitecanvas.vector.KitePath
 import io.github.yuroyami.kitepdf.core.KiteRectangle
+import io.github.yuroyami.kitepdf.core.render.KITE_DEFAULT_MAX_RASTER_PIXELS
 import io.github.yuroyami.kitepdf.core.render.KiteRaster
 import io.github.yuroyami.kitepdf.core.render.KiteRasterCanvas
 import io.github.yuroyami.kitepdf.core.render.RgbColor
@@ -43,6 +44,8 @@ internal class CanvasHost(
     private val load: (String) -> ByteArray? = { null },
     /** Text outlines in the host's fonts, to read back the pixels of text; without them text reads as blank. */
     private val fontOutlines: ((String, FontSpec) -> KitePath?)? = null,
+    /** Asks for so many bytes more, and answers whether the scripts may hold them. */
+    private val take: (Long) -> Boolean = { true },
 ) {
     private val owner = images.owner()
 
@@ -60,7 +63,7 @@ internal class CanvasHost(
 
     /** Drops what this host keeps for [canvas], a canvas element that its document forgot (#885). */
     fun forget(canvas: KiteXmlNode.Element) {
-        contexts.remove(canvas)?.let { rasters.remove(it) }
+        contexts.remove(canvas)?.let { rasters.remove(it); copies.remove(it) }
         shown.remove(canvas)
     }
 
@@ -101,7 +104,7 @@ internal class CanvasHost(
     fun call(args: List<Any?>): Any? {
         val target = (args.getOrNull(0) as? Number)?.toInt() ?: -1
         val op = args.getOrNull(1) as? String ?: return null
-        if (target < 0) return free(op, args)
+        if (target < 0) return if (take(costOf(op, args))) free(op, args) else ScriptMemory.REFUSED
         val canvas = nodeOf(target) as? KiteXmlNode.Element ?: return null
         if (op == "open") {
             if (canvas !in contexts) {
@@ -111,6 +114,7 @@ internal class CanvasHost(
             }
             return null
         }
+        contexts[canvas]?.let { if (!take(costOf(it, op, args))) return ScriptMemory.REFUSED }
         if (op == "toDataURL" || op == "encode") {
             val file = encode(contexts[canvas], canvas, s(args, 2), args.getOrNull(3))
             if (op == "encode") return file?.let { (type, bytes) -> listOf(type, bytes) }
@@ -151,11 +155,106 @@ internal class CanvasHost(
 
     /**
      * Turns what [c] shows into one image, before its drawings nest too deep for the page to paint
-     * (#1245). Text stays only when [fontOutlines] draws it, as for `getImageData`.
+     * (#1245) or get too many. Text stays only when [fontOutlines] draws it, as for `getImageData`.
+     * A canvas too large to have pixels, by itself or in what the scripts may hold, stays as it is.
      */
     fun flatten(c: CanvasContext) {
-        if (c.bitmap.width <= 0 || c.bitmap.height <= 0) return
-        replace(c, rasterOf(c))
+        if (c.bitmap.width <= 0 || c.bitmap.height <= 0) c.bitmap.clear()
+        else if (fits(c.bitmap) && take(2 * pixelBytes(c.bitmap))) replace(c, rasterOf(c))
+    }
+
+    /** Lets go what only the scripts used, once they are over: the layout has its own copy of what the canvases show. */
+    fun release() {
+        rasters.clear()
+        copies.clear()
+        paths.clear()
+        gradients.clear()
+        patterns.clear()
+    }
+
+    private fun pixelBytes(b: CanvasBitmap): Long = b.width.toLong() * b.height * ScriptMemory.PIXEL
+
+    /** About how many bytes the canvases hold, with the paths, the gradients and the patterns. */
+    fun bytes(): Long = images.bytes(owner) + contexts.values.sumOf { it.bytes() } +
+        rasters.values.sumOf { (_, r) -> r.pixels.size * ScriptMemory.PIXEL } +
+        paths.values.sumOf { ScriptMemory.HANDLE + it.size * ScriptMemory.SEGMENT } +
+        gradients.values.sumOf { 2 * ScriptMemory.HANDLE + it.stops.size * ScriptMemory.SEGMENT } +
+        patterns.values.sumOf { p -> ScriptMemory.HANDLE + ((p.source as? CanvasSource.Drawing)?.content?.let(CanvasBitmap::bytesOf) ?: 0L) }
+
+    /** About how many bytes the call of [op] on [c] with [args] is going to add, those that it needs only while it runs too. */
+    private fun costOf(c: CanvasContext, op: String, args: List<Any?>): Long {
+        fun pathBytes() = ScriptMemory.SEGMENT * 2 * (paths[handle(args, 2)] ?: c.path).size
+        fun raster() = if (rasters[c]?.first == c.bitmap.version) 0L else pixelBytes(c.bitmap)
+        return when (op) {
+            "get", "getStyle", "getTransform", "getDash", "measureText", "isPointInPath", "isPointInStroke", "restore", "reset", "beginPath",
+            "translate", "scale", "rotate", "transform", "setTransform", "resetTransform",
+            -> 0
+            "save" -> ScriptMemory.STATE
+            "set" -> ScriptMemory.of(s(args, 3))
+            "setDash" -> ((args.getOrNull(2) as? List<*>)?.size ?: 0) * 32L
+            "clip" -> pathBytes() + ScriptMemory.HANDLE + c.state.clip.size * 8L
+            "fill", "stroke" -> pathBytes() + ScriptMemory.STATE
+            "getImageData", "toDataURL", "encode" -> raster()
+            "putImageData" -> raster() + pixelBytes(c.bitmap)
+            "drawImage", "pattern" -> ScriptMemory.STATE + copyCost(nodeOf(handle(args, 2)))
+            "fillRect", "strokeRect", "clearRect", "fillText", "strokeText" -> ScriptMemory.STATE + ScriptMemory.of(args.getOrNull(2) as? String ?: "")
+            else -> SEGMENTS * ScriptMemory.SEGMENT
+        }
+    }
+
+    /** What [contentOf] is going to make of the canvas [source], if it is one. */
+    private fun copyCost(source: KiteXmlNode?): Long {
+        val c = contexts[source] ?: return 0
+        if (c.bitmap.isBlank) return 0
+        if (!copiesPixels(c.bitmap)) return c.bitmap.bytes
+        return if (copies[c]?.first == c.bitmap.version) 0 else 2 * pixelBytes(c.bitmap)
+    }
+
+    /** The same as [costOf] for an operation without a context. */
+    private fun costOf(op: String, args: List<Any?>): Long = when (op) {
+        "newPath" -> when (val from = args.getOrNull(2)) {
+            is Number -> paths[from.toInt()]?.size?.times(ScriptMemory.SEGMENT) ?: 0L
+            // The shortest segment of path data is a letter, or a number and what parts it from the next.
+            is String -> from.length * ScriptMemory.SEGMENT / 2
+            else -> 0L
+        } + ScriptMemory.HANDLE
+        "addPath" -> (paths[handle(args, 3)]?.size ?: 0) * ScriptMemory.SEGMENT
+        "gradient", "stop" -> 2 * ScriptMemory.HANDLE
+        "freePath", "freeStyle", "patternTransform" -> 0
+        else -> SEGMENTS * ScriptMemory.SEGMENT
+    }
+
+    /** Whether the text of [bitmap] stays when it becomes pixels. */
+    fun keepsText(bitmap: CanvasBitmap): Boolean = fontOutlines != null || !bitmap.hasText
+
+    /** Whether [bitmap] is small enough for pixels, by its own size and not by the canvas's memory. */
+    private fun fits(bitmap: CanvasBitmap): Boolean =
+        maxOf(bitmap.width, bitmap.height) <= MAX_PIXEL_SIDE && bitmap.width.toLong() * bitmap.height <= KITE_DEFAULT_MAX_RASTER_PIXELS
+
+    /** The image that shows [c] as it is now, by its version, for the canvases and patterns that copy it. */
+    private val copies = HashMap<CanvasContext, Pair<Int, String>>()
+
+    private fun copiesPixels(b: CanvasBitmap): Boolean =
+        b.weight > (if (keepsText(b)) MAX_COPIED_WEIGHT else MAX_COPIED_TEXT_WEIGHT) && b.width > 0 && b.height > 0 && fits(b)
+
+    /**
+     * What another canvas draws for [c]: its shapes while they are few, and one image of its pixels
+     * after that, so that canvases that draw each other do not double their lists. Text that would
+     * not stay in pixels keeps the shapes for longer.
+     */
+    private fun contentOf(c: CanvasContext): KiteXmlNode.Element? {
+        val b = c.bitmap
+        if (b.isBlank) return null
+        if (!copiesPixels(b)) return b.copyFor("")
+        val href = copies[c]?.takeIf { (version, href) -> version == b.version && images[href] != null }?.second
+            ?: images.add(owner, CanvasPixels.straightened(rasterOf(c)).toImageData()).also { copies[c] = b.version to it }
+        return CanvasBitmap.element("g").also {
+            it.children.add(
+                CanvasBitmap.element(
+                    "image", "href" to href, "x" to "0", "y" to "0", "width" to "${b.width}", "height" to "${b.height}", "preserveAspectRatio" to "none",
+                ),
+            )
+        }
     }
 
     /** Makes [raster], premultiplied, what [c] shows. */
@@ -255,6 +354,17 @@ internal class CanvasHost(
                 is CanvasPaint.Solid -> p.color.serialize()
                 is CanvasPaint.Gradient -> listOf("gradient", p.handle.toDouble())
                 is CanvasPaint.Pattern -> listOf("pattern", p.handle.toDouble())
+            }
+            // The script let the object of the style go, so it gets another one, under a number of its own.
+            "adoptStyle" -> {
+                val fill = s(args, 2) == "fill"
+                val paint = when (val p = if (fill) st.fill else st.stroke) {
+                    is CanvasPaint.Solid -> return null
+                    is CanvasPaint.Gradient -> CanvasPaint.Gradient(p.gradient, store(gradients, p.gradient).toInt())
+                    is CanvasPaint.Pattern -> CanvasPaint.Pattern(p.pattern, store(patterns, p.pattern).toInt())
+                }
+                if (fill) st.fill = paint else st.stroke = paint
+                return ((paint as? CanvasPaint.Gradient)?.handle ?: (paint as CanvasPaint.Pattern).handle).toDouble()
             }
             "setStyle" -> {
                 val fill = s(args, 2) == "fill"
@@ -406,6 +516,7 @@ internal class CanvasHost(
                 return store(paths, path)
             }
             "freePath" -> paths.remove(handle(args, 2))
+            "freeStyle" -> { gradients.remove(handle(args, 2)); patterns.remove(handle(args, 2)) }
             "addPath" -> {
                 val into = paths[handle(args, 2)] ?: return null
                 val from = paths[handle(args, 3)] ?: return null
@@ -440,7 +551,7 @@ internal class CanvasHost(
         if (isHtml(el, "canvas")) {
             val (w, h) = sizeOf(el)
             if (w == 0 || h == 0) return listOf(ERROR, "InvalidStateError", "The image argument is a canvas element with a width or height of 0.")
-            return CanvasSource.Drawing(contexts[el]?.bitmap?.copyFor(""), w.toDouble(), h.toDouble())
+            return CanvasSource.Drawing(contexts[el]?.let(::contentOf), w.toDouble(), h.toDouble())
         }
         return imageOf(el)
     }
@@ -479,6 +590,16 @@ internal class CanvasHost(
 
         /** Canvas images a set of canvases keeps before it looks for ones nothing names. */
         const val KEEP_IMAGES = 4
+
+        /** How many segments one call adds to a path at most: eight for `roundRect`, four corners and four sides, and what starts and ends it. */
+        private const val SEGMENTS = 12
+
+        /** The weight up to which another canvas copies the shapes of a canvas, and up to which it does when text would be lost. */
+        private const val MAX_COPIED_WEIGHT = 64
+        private const val MAX_COPIED_TEXT_WEIGHT = 1000
+
+        /** The largest canvas that [KiteRasterCanvas] draws. */
+        private const val MAX_PIXEL_SIDE = 1 shl 16
 
         /** The longest side of a lossy WebP, which has 14 bits for it (RFC 6386, 9.1). */
         const val MAX_WEBP_SIDE = 16383
