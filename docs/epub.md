@@ -134,6 +134,8 @@ A reflowable book has no pages until KitePDF lays it out, and a layout of a whol
 
 Use a location to move around, and a bookmark to remember a place. `document.locate(bookmark)` turns a bookmark into a location, and lays out only that chapter to do it.
 
+The `charOffset` of a `KiteBookmark.Flow` counts the characters of the chapter in the order of the document. This is not always the order of the pages: a float can move to the next page while the text after it stays, and a page edge can split a table row whose cells stand side by side. So a page that shows only the rest of a float has a lower offset than the page before it. The offset 0 is the first page of a chapter, whatever it shows.
+
 ### Changing settings without losing the place
 
 ```kotlin

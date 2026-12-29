@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- The `charOffset` of a word in an EPUB counts the text in the order of the document, so it stays the same at every font
+  size and page size. Beside a float, around an inline-block that holds blocks, and in a table row that a page edge
+  splits, a bookmark could go to other words after a reflow, and a highlight or a `KiteTextRange` had to look for its
+  text again and could lose it. An offset that an earlier version saved can differ in a chapter with one of these, or
+  with a box that is positioned, moved over other text or reordered.
+- `KiteDocViewState.textRangeOf` gives a range for a selection that goes from one cell of a split table row to another
+  cell on the next page.
+
 ## [0.16.1] - 2026-12-28
 
 ### Added

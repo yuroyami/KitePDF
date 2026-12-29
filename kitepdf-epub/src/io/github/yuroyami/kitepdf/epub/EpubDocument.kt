@@ -944,14 +944,14 @@ public class EpubDocument internal constructor(
     /**
      * What a laid-out chapter keeps for good: enough to count its pages, find
      * an anchor, and turn a location into a bookmark and back, without the
-     * pages themselves. A few numbers per page, however long the chapter.
+     * pages themselves. A few numbers per page of running text, however long the chapter.
      */
     private class ChapterSummary(
         val pageCount: Int,
         /** Document-space top of each page, for anchor and offset lookups. */
         val startYs: DoubleArray,
-        /** Characters of text on each page, the unit a flow bookmark counts in. */
-        val textLengths: IntArray,
+        /** Which page shows each stretch of the chapter's text, for bookmarks and text ranges. */
+        val text: TextPages,
         val readerStartPage: Int,
         /** Element ids in the chapter with their document-space y, in tree order. */
         val anchors: List<Pair<String, Double>>,
@@ -1254,7 +1254,7 @@ public class EpubDocument internal constructor(
                     if (!vertical && !isScrolled(chapter) && cursor != null &&
                         cursor.chapter == chapter && cursor.fragment == null && cursor.charOffset > 0
                     ) {
-                        val anchor = pageStartBox(checkNotNull(root), pages, cursor.charOffset)
+                        val anchor = pageStartBox(checkNotNull(root), cursor.charOffset)
                         if (anchor != null) {
                             anchor.first.pageStartOffset = anchor.second
                             run = BoxLayout(
@@ -1296,28 +1296,19 @@ public class EpubDocument internal constructor(
     }
 
     /** A top-level text cursor; atomic/table/column content keeps its normal pagination. */
-    private fun pageStartBox(root: BlockBox, pages: List<PageRender>, offset: Int): Pair<TextBlockBox, Int>? {
-        val allowed = HashSet<TextBlockBox>()
-        fun visit(box: LayoutBox) {
-            when (box) {
-                is TextBlockBox -> if (!box.inColumns && box.runs.none { it.box != null } && box.lines.none { it.boxes.isNotEmpty() || it.images.isNotEmpty() || it.maths.isNotEmpty() }) allowed.add(box)
-                is BlockBox -> if (!box.inColumns && box.embed == null &&
-                    box.style.position == io.github.yuroyami.kitepdf.epub.css.CssPosition.STATIC &&
-                    box.style.cssFloat == io.github.yuroyami.kitepdf.epub.css.CssFloat.NONE
-                ) for (child in box.children) visit(child)
-                else -> Unit
+    private fun pageStartBox(root: BlockBox, offset: Int): Pair<TextBlockBox, Int>? {
+        fun find(box: LayoutBox): TextBlockBox? = when (box) {
+            is TextBlockBox -> box.takeIf {
+                offset - box.textStart in 0 until box.sourceLength &&
+                    !box.inColumns && box.runs.none { it.box != null } && box.lines.none { it.boxes.isNotEmpty() || it.images.isNotEmpty() || it.maths.isNotEmpty() }
             }
+            is BlockBox -> if (!box.inColumns && box.embed == null &&
+                box.style.position == io.github.yuroyami.kitepdf.epub.css.CssPosition.STATIC &&
+                box.style.cssFloat == io.github.yuroyami.kitepdf.epub.css.CssFloat.NONE
+            ) box.children.firstNotNullOfOrNull(::find) else null
+            else -> null
         }
-        visit(root)
-        var seen = 0
-        for (page in pages) for (line in page.lines) {
-            if (offset < seen + line.sourceLength) {
-                val owner = line.owner ?: return null
-                return if (owner in allowed) owner to (line.sourceStart + offset - seen) else null
-            }
-            seen += line.sourceLength
-        }
-        return null
+        return find(root)?.let { it to offset - it.textStart }
     }
 
     /**
@@ -1518,7 +1509,7 @@ public class EpubDocument internal constructor(
         return ChapterSummary(
             pageCount = pages.size,
             startYs = DoubleArray(pages.size) { pages[it].startY },
-            textLengths = IntArray(pages.size) { textLengthOf(pages[it]) },
+            text = TextPages.of(pages),
             readerStartPage = if (pageStart == null) -1 else pages.indexOfFirst { page -> page.lines.any { it.readerPageStart } },
             anchors = anchors,
             rootY = laid.root.y,
@@ -1919,50 +1910,40 @@ public class EpubDocument internal constructor(
      * A position that survives a re-flow: the chapter, plus how far into its
      * text the page starts. Change the font size and the same words keep the
      * same offset, even though they move to another page.
+     *
+     * Characters count in the order of the document. Beside a float or in a table row that a
+     * page edge splits, a page can show text from several places, and starts at the first of
+     * them that holds more than floats and absolute boxes. The first page starts at 0, whatever
+     * it shows, and a later page with text only when it shows no other place. A later page
+     * without text starts where the next one with some does.
      */
     override fun bookmarkOf(location: KiteLocation): KiteBookmark.Flow {
         val summary = summaryOf(location.chapter) ?: return KiteBookmark.Flow(location.chapter, 0)
-        var offset = 0
-        for (i in 0 until location.page.coerceAtMost(summary.pageCount)) offset += summary.textLengths[i]
-        return KiteBookmark.Flow(location.chapter, offset)
+        return KiteBookmark.Flow(location.chapter, summary.text.startOf(location.page))
     }
 
     /**
      * Where [bookmark] sits now. A [KiteBookmark.Flow] prepares its chapter and
      * no other; a fragment wins over an offset, and both clamp into range rather
-     * than failing. A [KiteBookmark.Page] counts the pages of the whole book, so
-     * it lays out the chapters before its page, in order, and clamps to the last
-     * page. Save a book's position as a Flow bookmark, as [bookmarkOf] gives.
+     * than failing. The offset 0 is the chapter's first page, whatever it shows, and a
+     * character that no page shows is on the page of the one before it. A
+     * [KiteBookmark.Page] counts the pages of the whole book, so it lays out the
+     * chapters before its page, in order, and clamps to the last page. Save a book's
+     * position as a Flow bookmark, as [bookmarkOf] gives.
      */
     override fun locate(bookmark: KiteBookmark): KiteLocation {
         val chapter = bookmark.chapter.coerceIn(0, (chapterCount - 1).coerceAtLeast(0))
         if (bookmark is KiteBookmark.Page) return pageLocation(bookmark.pageIndex)
         val flow = bookmark as KiteBookmark.Flow
         val summary = summaryOf(chapter) ?: return KiteLocation(chapter, 0)
-        val last = summary.pageCount - 1
-        if (last < 0) return KiteLocation(chapter, 0)
+        if (summary.pageCount == 0) return KiteLocation(chapter, 0)
 
         flow.fragment?.let { id ->
             val y = anchorYIn(summary, id)
             if (y != null) return KiteLocation(chapter, localPageOf(summary, y))
         }
         if (flow == pageStart && summary.readerStartPage >= 0) return KiteLocation(chapter, summary.readerStartPage)
-        if (flow.charOffset <= 0) return KiteLocation(chapter, 0)
-        var seen = 0
-        for (i in 0..last) {
-            val length = summary.textLengths[i]
-            if (flow.charOffset < seen + length || i == last) return KiteLocation(chapter, i)
-            seen += length
-        }
-        return KiteLocation(chapter, last)
-    }
-
-    /** Where page [index] of [chapter] starts in the chapter's text, as [KiteBookmark.Flow.charOffset] counts, or -1 off the spine. */
-    internal fun pageSourceStart(chapter: Int, index: Int): Int {
-        val summary = summaryOf(chapter) ?: return -1
-        var offset = 0
-        for (i in 0 until index.coerceAtMost(summary.pageCount)) offset += summary.textLengths[i]
-        return offset
+        return KiteLocation(chapter, summary.text.pageOf(flow.charOffset))
     }
 
     /** The chapters whose texts [sourceText] keeps, the most recent last (#944). */
@@ -1977,7 +1958,7 @@ public class EpubDocument internal constructor(
         val version = chapterVersionOf(chapter)
         tableLock.withLock { sourceTexts[chapter] }?.let { (of, cps) -> if (of == version) return cps }
         val summary = summaryOf(chapter) ?: return IntArray(0)
-        val total = summary.textLengths.sum()
+        val total = summary.text.length
         val cps = IntArray(total) { ' '.code }
         for (p in 0 until summary.pageCount) {
             for (block in page(KiteLocation(chapter, p)).textContent().blocks) for (line in block.lines) {
@@ -2093,19 +2074,14 @@ public class EpubDocument internal constructor(
             val summary = summaryOf(chapter) ?: continue
             val from = if (chapter == start.chapter) start.charOffset else 0
             val until = if (chapter == end.chapter) end.charOffset else Int.MAX_VALUE
-            var pageStart = 0
-            for (p in 0 until summary.pageCount) {
-                val pageEnd = pageStart + summary.textLengths[p]
-                if (pageEnd > from && pageStart < until) {
-                    val location = KiteLocation(chapter, p)
-                    val text = page(location).textContent()
-                    val ranges = text.charRangesOfSource(from, until)
-                    val quads = ranges.flatMap { text.quadsFor(it.first, it.last) }
-                    if (quads.isNotEmpty()) {
-                        hits += KiteSearchHit(pageIndexOf(location) ?: -1, quads, ranges.joinToString(" ") { text.copyText(it.first, it.last) }, location)
-                    }
+            for (p in summary.text.pagesOf(from, until)) {
+                val location = KiteLocation(chapter, p)
+                val text = page(location).textContent()
+                val ranges = text.charRangesOfSource(from, until)
+                val quads = ranges.flatMap { text.quadsFor(it.first, it.last) }
+                if (quads.isNotEmpty()) {
+                    hits += KiteSearchHit(pageIndexOf(location) ?: -1, quads, ranges.joinToString(" ") { text.copyText(it.first, it.last) }, location)
                 }
-                pageStart = pageEnd
             }
         }
         return hits
@@ -2140,13 +2116,6 @@ public class EpubDocument internal constructor(
         val id = percentDecode(fragment)
         return if (id == fragment || elementById(parsed.layoutSpine(chapter).tree, fragment) != null) fragment else id
     }
-
-    /**
-     * Characters of the book's text on one page, the unit [KiteBookmark.Flow.charOffset] counts
-     * in. It counts characters, not glyphs, so a ligature or an added hyphen moves no position (#434).
-     */
-    private fun textLengthOf(page: PageRender): Int =
-        page.lines.sumOf { it.sourceLength }
 
     /** Gives [marks] the ids of the inline elements in [box], each with the top of its line, and [sink] those of the boxes. */
     private fun collectAnchors(box: LayoutBox, marks: (String, Double) -> Unit, sink: (String, Double) -> Unit) {
@@ -4710,16 +4679,11 @@ public class EpubPage internal constructor(
         fun flush() {
             if (curLines.isNotEmpty()) { blocks.add(KiteTextBlock(curLines)); curLines = ArrayList() }
         }
-        // Where each line starts in the chapter's text, for the offsets of its chars (#944). A frame's page has none.
-        var at = if (frame == null) doc.pageSourceStart(chapter, index) else -1
-        val starts = HashMap<PositionedLine, Int>()
-        for (line in page.lines) {
-            starts[line] = at
-            if (at >= 0) at += line.sourceLength
-        }
         for (part in textParts(page)) {
             val line = part.line
-            val text = extractLine(page, line, sourceAt = starts[line] ?: -1, from = part.from, to = part.to, end = part.end) ?: continue
+            // A frame's text has no place in the chapter's (#944).
+            val block = if (frame == null) line.owner else null
+            val text = extractLine(page, line, block = block, from = part.from, to = part.to, end = part.end) ?: continue
             if (part.owner !== curOwner) { flush(); curOwner = part.owner }
             curLines += movedLine(text, displayTransformAt(page, line.paintRank))
         }
@@ -4770,14 +4734,14 @@ public class EpubPage internal constructor(
     }
 
     /**
-     * The text of [line] in reading order with the edges of its chars. With [sourceAt], the
-     * chapter offset where the line's text starts, each char also gets its offset in the chapter's
-     * text, or -1 for one the layout added (#944). [from] and [to] keep the part of the line
+     * The text of [line] in reading order with the edges of its chars. With the [block] that owns
+     * the line, each char also gets its offset in the chapter's text, or -1 for one the layout
+     * added (#944). [from] and [to] keep the part of the line
      * between them, which then ends as [end] says, for the text on either side of an inline-block
      * that holds blocks (#840).
      */
     private fun extractLine(
-        page: PageRender, line: PositionedLine, only: List<PlacedRun> = line.runs, sourceAt: Int = -1, maths: List<PlacedMath> = line.maths,
+        page: PageRender, line: PositionedLine, only: List<PlacedRun> = line.runs, block: TextBlockBox? = null, maths: List<PlacedMath> = line.maths,
         from: Double = Double.NEGATIVE_INFINITY, to: Double = Double.POSITIVE_INFINITY, end: KiteLineEnd = line.end,
     ): KiteTextLine? {
         val runs = only
@@ -4822,14 +4786,14 @@ public class EpubPage internal constructor(
             for ((gi, g) in run.glyphs.withIndex()) {
                 val gw = g.advanceWidth * run.fontSize / 1000.0
                 val t = g.text
-                val base = if (sourceAt >= 0) run.sources?.getOrNull(gi) ?: -1 else -1
+                val base = run.sources?.getOrNull(gi) ?: -1
                 var cp = 0
                 // A ligature glyph carries several chars: split its advance evenly.
                 for (k in t.indices) {
                     edges.add(x + gw * k / t.length); sb.append(t[k])
                     // A glyph's chars follow each other in the text from where the glyph's text starts.
-                    val o = if (base >= 0) sourceAt + (base - line.sourceStart) + cp else -1
-                    srcs.add(if (o >= sourceAt && o < sourceAt + line.sourceLength) o else -1)
+                    val inLine = base >= 0 && base + cp - line.sourceStart in 0 until line.sourceLength
+                    srcs.add(if (block != null && inLine) block.chapterOffset(base + cp) else -1)
                     if (!(t[k].isHighSurrogate() && k + 1 < t.length && t[k + 1].isLowSurrogate())) cp++
                 }
                 x += gw
@@ -4853,7 +4817,7 @@ public class EpubPage internal constructor(
                 charEdges = edges.toDoubleArray(),
                 vertical = true,
                 end = end,
-                sourceOffsets = if (sourceAt >= 0) srcs.toIntArray() else null,
+                sourceOffsets = if (block != null) srcs.toIntArray() else null,
             )
         }
         val top = displayY(page, line.yTop)
@@ -4871,7 +4835,7 @@ public class EpubPage internal constructor(
             bounds = io.github.yuroyami.kitepdf.core.KiteRectangle(visualEdges.first(), top, visualEdges.last(), top + line.height),
             charEdges = charEdges,
             end = end,
-            sourceOffsets = if (sourceAt < 0) null else if (logical == null) srcs.toIntArray() else IntArray(srcs.size) { srcs[logical.first[it]] },
+            sourceOffsets = if (block == null) null else if (logical == null) srcs.toIntArray() else IntArray(srcs.size) { srcs[logical.first[it]] },
         )
     }
 

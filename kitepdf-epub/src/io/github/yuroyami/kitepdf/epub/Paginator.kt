@@ -80,6 +80,7 @@ internal object Paginator {
     fun paginateFixed(root: BlockBox, pageWidth: Double, pageHeight: Double, hits: Boolean = false): PageRender {
         numberPaintOrder(root)
         setReadTops(root, null)
+        numberText(root, 0)
         val canvasBox = pageBackground(root)
         val lines = ArrayList<PositionedLine>()
         val images = ArrayList<ImageBox>()
@@ -103,6 +104,7 @@ internal object Paginator {
     fun paginateScrolled(root: BlockBox, pageWidth: Double, minHeight: Double, margin: Double, hits: Boolean = false): PageRender {
         numberPaintOrder(root)
         setReadTops(root, null)
+        numberText(root, 0)
         val canvasBox = pageBackground(root)
         val lines = ArrayList<PositionedLine>()
         val images = ArrayList<ImageBox>()
@@ -139,6 +141,7 @@ internal object Paginator {
         val pageContentHeight = (if (vertical) pageWidth else pageHeight) - 2 * margin
         numberPaintOrder(root)
         setReadTops(root, null)
+        numberText(root, 0)
         val canvasBox = pageBackground(root)
         val lines = ArrayList<PositionedLine>()
         val images = ArrayList<ImageBox>()
@@ -591,6 +594,36 @@ internal object Paginator {
             is ImageBox -> { box.readTop = rounded(top ?: box.y); box.readOrder = n++ }
         }
         return n
+    }
+
+    /**
+     * Sets where the text of each block under [box] starts in the chapter's text, of which [from]
+     * characters come before [box], and returns where the text goes on after it. The text counts in the
+     * order of the document, not of the pages: a float moves up or down beside the text around it
+     * (CSS 2.1, 9.5.1), and a page edge can cut the cells of a row, so the order in which the pages show
+     * their lines changes with the font and the page (#1475). The order of the document is the box tree's,
+     * where a caption below its table comes after the rows and the foot rows come last. [inFlow] says whether
+     * the flow holds the box around [box].
+     */
+    private fun numberText(box: LayoutBox, from: Int, inFlow: Boolean = true): Int {
+        val flows = inFlow && !box.style.outOfFlow
+        return when (box) {
+            is BlockBox -> box.children.fold(from) { at, child -> numberText(child, at, flows) }
+            is TableBox -> box.rows.fold(from) { at, row -> numberText(row, at, flows) }
+            is TableRowBox -> box.cells.fold(from) { at, cell -> numberText(cell, at, flows) }
+            is TextBlockBox -> {
+                box.textStart = from
+                box.inFlow = flows
+                var held = 0
+                for (inner in box.inner) {
+                    val start = from + inner.at + held
+                    held += numberText(inner.box, start, flows) - start
+                    inner.textEnd = held
+                }
+                from + box.sourceLength + held
+            }
+            is ImageBox -> from
+        }
     }
 
     /**

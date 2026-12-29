@@ -536,7 +536,7 @@ A hit without a location reads its `pageIndex` as a page of the whole document, 
 
 ### Highlights that follow a reflow
 
-A `KiteTextRange` holds a stretch of a book's text by the character offsets of `KiteBookmark.Flow`, with the selected text and a few characters on each side, as the W3C Web Annotation `TextQuoteSelector` keeps them. A change of font, page size or margins moves the words to other pages but not to other offsets:
+A `KiteTextRange` holds a stretch of a book's text by the character offsets of `KiteBookmark.Flow`, with the selected text and a few characters on each side, as the W3C Web Annotation `TextQuoteSelector` keeps them. The offsets count in the order of the document, so a range over two cells of a table row holds the text between them in the book, which can be on another page. A change of font, page size or margins moves the words to other pages but not to other offsets:
 
 ```kotlin
 state.onSelectionChange = { selection ->

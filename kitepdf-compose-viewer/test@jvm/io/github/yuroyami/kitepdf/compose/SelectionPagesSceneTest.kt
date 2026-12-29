@@ -225,6 +225,27 @@ class SelectionPagesSceneTest {
         }
     }
 
+    /** A page edge splits a table row, so the next page holds text of the first cell, which is before that of the second. */
+    @Test
+    fun a_selection_over_the_cells_of_a_split_row_gives_one_range() {
+        fun cell(name: String, count: Int) = "<td>${(0 until count).joinToString(" ") { "$name$it" }}</td>"
+        val book = EpubDocument.open(multiSpineEpub(listOf("<table><tr>${cell("one", 60)}${cell("two", 60)}</tr></table>")), EpubSettings(pageWidth = 240.0, pageHeight = 200.0, fontSize = 12.0, margin = 16.0))
+        viewerScene(KiteDocViewState(book), 240, 440) {
+            driver.pumpUntilState { state.itemCount >= 2 && state.pageGeometry.keys.containsAll(listOf(0, 1)) }
+            fun lines(page: Int) = book.pages[page].textContent()!!.blocks.flatMap { it.lines }
+            val from = lines(0).last { it.text.startsWith("two") }
+            val to = lines(1).first { it.text.startsWith("one") }
+            select(letter(0, from.text, 0), letter(1, to.text, 3), PointerType.Mouse)
+            lift(letter(1, to.text, 3), PointerType.Mouse)
+            val selection = assertNotNull(state.selection)
+            assertEquals(listOf(0, 1), selection.parts.map { it.pageIndex })
+            val offsets = selection.parts.flatMap { part -> (part.start..part.end).map(book.pages[part.pageIndex].textContent()!!::sourceOffsetAt) }.filter { it >= 0 }
+            val range = assertNotNull(state.textRangeOf(selection))
+            assertEquals(offsets.min() to offsets.max() + 1, range.start.charOffset to range.end.charOffset)
+            assertTrue(to.text.take(4) in range.text && from.text.trim() in range.text, "both ends are in the range")
+        }
+    }
+
     /** Whole pages between the ends are read once, and a far point is out of reach. */
     @Test
     fun a_long_selection_stays_fast_and_bounded() {
