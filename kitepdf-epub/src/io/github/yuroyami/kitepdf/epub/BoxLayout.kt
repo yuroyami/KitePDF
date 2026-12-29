@@ -1144,6 +1144,7 @@ internal class BoxLayout(
         fun lay(runs: List<InlineRun>) =
             layoutInline(runs, contentW, contentLeft, topY, box.style, box.marker, box.markerColor, box.pageStartOffset, asides, box.firstLineStyle)
         placeInWords(asides, box.runs)
+        box.inner = innerBoxes(asides, box.runs)
         val floatsAround = activeFloats.size
         var lines = lay(box.runs)
         // A nowrap run holds its line only while the line fits: past the content box of a
@@ -1323,6 +1324,16 @@ internal class BoxLayout(
             a.after = if (spaced || a.afterWord || a.at == end) KiteLineEnd.SPACE else KiteLineEnd.NONE
         }
         textCuts = asides.filter { it.cutsWord }.map { it.at }
+    }
+
+    /**
+     * The boxes in [runs] that can hold text of their own, in the order in which they read: each of [asides]
+     * where [placeInWords] put it, and each inline-block before the U+FFFC that stands for it, which is on the
+     * baseline of the last line in the box (CSS 2.1, 10.8.1). No line break changes these places.
+     */
+    private fun innerBoxes(asides: List<Aside>, runs: List<InlineRun>): List<InnerBox> {
+        val blocks = placesOfBlocks(runs).map { (block, at) -> InnerBox(at, block) }
+        return (asides.map { InnerBox(if (it.afterWord) it.wordEnd else it.at, it.box) } + blocks).sortedBy { it.at }
     }
 
     /**

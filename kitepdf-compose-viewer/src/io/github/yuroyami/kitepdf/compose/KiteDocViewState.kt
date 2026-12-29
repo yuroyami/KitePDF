@@ -721,11 +721,12 @@ public class KiteDocViewState(
     public fun textRangeOf(selection: KiteTextSelection): KiteTextRange? {
         fun rangeOf(part: KiteTextSelectionPart): KiteTextRange? =
             (part.location ?: locationOf(part.pageIndex))?.let { document.textRangeOf(it, part.start, part.end) }
-        // The parts are in reading order, so the range goes from the first with text of the book to the last (#1312).
-        val first = selection.parts.firstNotNullOfOrNull(::rangeOf) ?: return null
-        if (selection.parts.size == 1) return first
-        val last = selection.parts.asReversed().firstNotNullOfOrNull(::rangeOf) ?: return null
-        return document.textRangeOf(first.start, last.end)
+        // The range goes from the first character of the parts to the last (#1312). Offsets count in the order of
+        // the document, so in a table row that a page edge splits, the next page can hold the first one.
+        val ranges = selection.parts.mapNotNull(::rangeOf)
+        if (ranges.size < 2) return ranges.firstOrNull()
+        val order = compareBy<KiteBookmark.Flow>({ it.chapter }, { it.charOffset })
+        return document.textRangeOf(ranges.map { it.start }.minWith(order), ranges.map { it.end }.maxWith(order))
     }
 
     /**

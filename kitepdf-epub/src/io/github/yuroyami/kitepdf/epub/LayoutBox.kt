@@ -134,6 +134,43 @@ internal class TextBlockBox(
     var pageStartOffset: Int? = null
     /** The ids of the inline elements in the text, each with where in [runs] it starts, in code points (#1202, #1219). */
     var marks: List<Pair<String, Int>> = emptyList()
+    /** The boxes in the text that can hold text of their own, in the order in which they read. */
+    var inner: List<InnerBox> = emptyList()
+    /** Where the block's text starts in its chapter's text, in code points, from [Paginator]. */
+    var textStart: Int = 0
+    /** False in a float or an absolute box, which are out of the flow (CSS 2.1, 9.3), from [Paginator]. */
+    var inFlow: Boolean = true
+
+    /** How many characters of the chapter's text the block holds itself, without those of its [inner] boxes. */
+    val sourceLength: Int get() = lines.lastOrNull()?.let { it.sourceStart + it.sourceLength } ?: 0
+
+    /** Where the character [at] of the block's own text is in its chapter's text. */
+    fun chapterOffset(at: Int): Int {
+        val before = innerUpTo(at)
+        return textStart + at + if (before == 0) 0 else inner[before - 1].textEnd
+    }
+
+    /**
+     * Gives [sink] where each stretch of the chapter's text in [line] starts. The text of an inner box,
+     * which can be on another page, stands between two of them.
+     */
+    fun stretchesOf(line: PositionedLine, sink: (Int) -> Unit) {
+        sink(chapterOffset(line.sourceStart))
+        var i = innerUpTo(line.sourceStart)
+        while (i < inner.size && inner[i].at < line.sourceStart + line.sourceLength) sink(chapterOffset(inner[i++].at))
+    }
+
+    /** How many of the [inner] boxes read before the character [at]. */
+    private fun innerUpTo(at: Int): Int = if (inner.isEmpty()) 0 else -inner.binarySearch { if (it.at <= at) -1 else 1 } - 1
+}
+
+/**
+ * A box in the text of a block: an inline-block that holds blocks (#840), a float or an absolute box
+ * (#1192). It reads before the character [at] of that text, in code points.
+ */
+internal class InnerBox(val at: Int, val box: LayoutBox) {
+    /** How many characters this box and the ones before it in the same block hold, from [Paginator]. */
+    var textEnd: Int = 0
 }
 
 /** A block-level image, scaled to fit its content width. */
